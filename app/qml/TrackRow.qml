@@ -66,17 +66,14 @@ Item {
     readonly property var shown: main ? view.shown : player ? player.entry : null
     // The keys a hand may use: none of them while following leads the player.
     readonly property bool canSeek: main ? view.manualSeek : !!player && !player.lead
-    // 同步变速: this aux track plays at the main one's speed, and its
-    // speed keys change the main one's (so both).
-    readonly property bool linked: !main && view.tempoLinked
-    readonly property bool canTempo: main || linked ? view.manualTempo : !!player && !player.lead
+    readonly property bool canTempo: main ? view.manualTempo : !!player && !player.lead
     readonly property bool playing: main ? !!view.match || (!!view.transport && view.transport.playing) : !!player && player.playing
     readonly property bool canPlay: main ? view.manualSeek && !!view.transport && !!view.transport.entry : canSeek && clips.length > 0
     // The speed played (the main one bent while a nudge key is held), and the setting it comes back to.
     readonly property real speed: main ? view.speed : player ? player.effectiveSpeed : 1
-    readonly property real setting: main || linked ? view.tempo : player ? player.speed : 1
-    readonly property real minSpeed: main || linked ? (view.transport ? view.transport.minTempo : 0.5) : player ? player.minSpeed : 0.5
-    readonly property real maxSpeed: main || linked ? (view.transport ? view.transport.maxTempo : 1.5) : player ? player.maxSpeed : 1.5
+    readonly property real setting: main ? view.tempo : player ? player.speed : 1
+    readonly property real minSpeed: main ? (view.transport ? view.transport.minTempo : 0.5) : player ? player.minSpeed : 0.5
+    readonly property real maxSpeed: main ? (view.transport ? view.transport.maxTempo : 1.5) : player ? player.maxSpeed : 1.5
     readonly property bool bending: main && view.bending !== 0
     readonly property bool loop: main ? !!view.player && view.player.loopOn : !!player && player.loop
     readonly property bool followed: !camera && view.followTrack === track
@@ -146,7 +143,6 @@ Item {
     function touch() {
         touchedAt = Date.now()
         keep()
-        view.mirror(row)
     }
     // Zoom by `factor` keeping the second under `x` (lane pixels) where it is.
     function zoomAt(x, factor) {
@@ -176,7 +172,6 @@ Item {
         zoom = 0
         viewStart = 0
         keep()
-        view.mirror(row)
     }
     // The − / + keys: a step about the playhead, or the cursor, if the lane
     // shows it, as an editor's zoom keys do; else about the middle.
@@ -280,7 +275,7 @@ Item {
         markTime(viewLeft + Math.max(0, Math.min(laneWidth, x)) / pps)
     }
     // From the cursor: the main track as its jumps go (app.play), an aux
-    // track the same way (TrackPlayer.play): within the entry shown it keeps
+    // within the entry shown it keeps
     // playing or paused, another entry starts playing.
     // Played from its cursor: a jump always plays (within the same entry a
     // seek alone would leave a paused track paused).
@@ -306,8 +301,6 @@ Item {
         else if (player)
             player.play(c.entry, at)
     }
-    // The other track row, the one this one syncs to.
-    readonly property var other: view.rowItems.find(r => !!r && r !== row && !r.camera) || null
     // This row's own player, whichever row is active (the window's toggle
     // acts on the active row).
     function togglePlay() {
@@ -320,28 +313,18 @@ Item {
             player.toggle()
         }
     }
-    // Where its playhead is this instant, in the track's own seconds (not as
-    // of the last tick): what another row lines up with.
-    function liveT() {
-        if (!playClip)
-            return -1
-        const at = main ? (view.player && view.player.aiMain ? position : view.transport.now()) : player.now()
-        return playClip.start + Math.min(at, playClip.length)
-    }
     function nudgeSpeed(step) {
         if (!canTempo)
             return
         if (main)
             view.player.nudgeTempo(step)
-        else if (linked)
-            view.transport.setTempo(view.transport.tempo + step)
         else
             player.setSpeed(player.speed + step)
     }
     function setSpeedTo(value) {
         if (!canTempo)
             return
-        if (main || linked)
+        if (main)
             view.transport.setTempo(value)
         else
             player.setSpeed(value)
@@ -349,7 +332,7 @@ Item {
     function resetSpeed() {
         if (!canTempo)
             return
-        if (main || linked)
+        if (main)
             view.player.resetTempo()
         else
             player.setSpeed(1)
@@ -396,13 +379,10 @@ Item {
         repeat: true
         running: row.visible && row.zoomed && row.playT >= 0 && row.playing
         onTriggered: {
-            // Synced, the rows' one view follows them all (Timeline.followTogether).
-            if (Date.now() - row.touchedAt < 4000 || row.view.viewsSynced)
+            if (Date.now() - row.touchedAt < 4000)
                 return
-            if (row.playT < row.viewLeft || row.playT > row.viewLeft + row.span * 0.97) {
+            if (row.playT < row.viewLeft || row.playT > row.viewLeft + row.span * 0.97)
                 row.viewStart = Math.max(0, row.playT - row.span * 0.1)
-                row.view.mirror(row)
-            }
         }
     }
 
@@ -412,12 +392,6 @@ Item {
         id: header
         PopMenu {
             id: trackMenu
-            PopAction {
-                enabled: !!row.player && !row.main && !row.view.tempoLinked
-                text: row.player && row.player.followMain ? "不再跟随画面 1 的速度" : "跟随画面 1 的速度"
-                onTriggered: row.player.followMain = !row.player.followMain
-            }
-            MenuSeparator {}
             PopAction {
                 enabled: !row.view.running && row.clips.length > 0
                 text: row.view.running ? "清空轨道（先停止监听）" : "清空轨道（素材回到媒体库）"
@@ -600,12 +574,11 @@ Item {
                 onClicked: row.view.bringUp(row.key)
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
-                ToolTip.text: row.name + " 在画板上浮到最上层并选中，好调整大小和位置（在画外时铺满画面）；实时模式下观众立刻看到，确认后上屏时按 ✓ 才上屏（直接上屏也可按 " + (row.track === 0 ? "[" : "]") + "）"
+                ToolTip.text: row.name + " 在画板上浮到最上层并选中，好调整大小和位置（在画外时铺满画面）；实时模式下观众立刻看到，确认后上屏时按 ✓ 才上屏（直接上屏也可按 [）"
             }
         }
-        // Play and the keys that play from somewhere, right before the speed
-        // keys (同步变速's link first on 画面 2's row, so the rest line up
-        // with 画面 1's), kept clear of the time at the left.
+        // Play and the key that plays from the cursor, right before the speed
+        // keys, kept clear of the time at the left.
         Row {
             id: middle
             visible: !row.camera
@@ -614,21 +587,6 @@ Item {
             x: Math.max(leftEnd, rightStart - width)
             height: row.barHeight
             spacing: 4
-            // 同步变速, on 画面 2's row first: it plays at 画面 1's speed.
-            IconButton {
-                id: tempoLink
-                visible: !row.main && row.view.dual
-                anchors.verticalCenter: parent.verticalCenter
-                implicitWidth: 24
-                implicitHeight: 24
-                iconName: "link-2"
-                iconSize: 14
-                // On: the link in ink, no plate; off: faint.
-                icon.color: !enabled ? Theme.faint : row.view.tempoLinked ? Theme.text : hovered ? Theme.muted : Theme.faint
-                tip: row.view.tempoLinked ? "同步变速：开（点一下关）\n" + row.name + "和画面 1 一起变速：调任一条的速度（键、滑条、复原、↑↓），两条都变；画面 1 跟随音乐时这条也跟着同样的速度"
-                                          : "同步变速：关（点一下开）\n开着时" + row.name + "和画面 1 一起变速"
-                onClicked: row.view.tempoLinked = !row.view.tempoLinked
-            }
             // Play / pause: ink while it plays.
             PlayKey {
                 id: playKey
@@ -644,23 +602,6 @@ Item {
                 enabled: row.canJump
                 tip: "跳至：从光标处播放" + row.name + "，并把它升到最上层（选中的轨道也可按回车）"
                 onClicked: row.view.jumpRow(row)
-            }
-            // To the other track's time, both playing: the same videos line
-            // up, the timeline as one.
-            TextButton {
-                anchors.verticalCenter: parent.verticalCenter
-                implicitHeight: 24
-                leftPadding: 7
-                rightPadding: 7
-                outlined: true
-                font.pixelSize: 11
-                text: "同步播放"
-                visible: !!row.other
-                enabled: row.canSeek && row.clips.length > 0 && !!row.other && row.other.playT >= 0
-                onClicked: row.view.syncPlay(row)
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: row.other ? row.name + " 跳到" + row.other.name + "正在播放的时间，两条一起播放" : ""
             }
         }
 

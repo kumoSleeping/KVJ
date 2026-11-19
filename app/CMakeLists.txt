@@ -59,7 +59,6 @@ qt_add_qml_module(KVJ
         qml/Timeline.qml
         qml/TrackRow.qml
         qml/TrackPiece.qml
-        qml/TrackPlayer.qml
         qml/FollowStrip.qml
         qml/Card.qml
         qml/Heading.qml

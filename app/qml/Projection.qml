@@ -28,9 +28,6 @@ Window {
     // The operator's preview is up: keep decoding even while this is put away.
     property bool previewing: false
     readonly property alias surface: surface
-    // The aux tracks' pictures (画面 2..4): what each shows and where, as
-    // { entry, position, rate, clockAtMs, offsetMs } (Main.auxTiming).
-    property var auxTimings: [null, null, null]
     // Cameras taken in as sources, by device id.
     property var cameraIds: []
     // What each camera says is wrong, by device id ("" while it shows).
@@ -68,7 +65,7 @@ Window {
         if (id === "track:0")
             return surface
         if (id.startsWith("track:"))
-            return auxBank.itemAt(Number(id.substring(6)) - 1)
+            return null
         if (id.startsWith("camera:")) {
             const device = id.substring(7)
             for (let i = 0; i < cameraBank.count; ++i) {
@@ -188,27 +185,6 @@ Window {
             clockAtMs: root.clockAtMs
             offsetMs: root.offsetMs
             fadeMs: root.fadeMs
-        }
-        // The aux tracks, decoded only while on the air or watched.
-        Repeater {
-            id: auxBank
-            model: 3
-            onItemAdded: root.sourceRevision += 1
-            VideoSurface {
-                required property int index
-                readonly property var timing: root.auxTimings[index] || null
-                readonly property var entry: timing ? timing.entry : null
-                anchors.fill: parent
-                source: !!entry && entry.video && root.keeps("track:" + (index + 1)) ? entry.path : ""
-                idle: !root.awake
-                maxHeight: root.maxHeight
-                maxFps: root.maxFps
-                position: timing ? timing.position : 0
-                rate: timing ? timing.rate : 0
-                clockAtMs: timing ? timing.clockAtMs : 0
-                offsetMs: timing ? timing.offsetMs : 0
-                fadeMs: timing && timing.cut ? 0 : root.fadeMs
-            }
         }
         IdList {
             id: cameraList

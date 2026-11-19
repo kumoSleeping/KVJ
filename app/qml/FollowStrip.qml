@@ -10,8 +10,7 @@ import KVJ
 // (FollowMonitor, its 16:9 room always kept, black until it finds); what
 // it found (the title, or the phase) and how fast it hears the music; the
 // input's level; 监听 (an ear) and 跟随 (a note), icons ink while on, 跳至此处 (the
-// crosshair) and 画面偏移 (dragged or wheeled); with two tracks, which one
-// it listens to (监听 画面 1 | 画面 2, also while it runs); the input with its
+// crosshair) and 画面偏移 (dragged or wheeled); the input with its
 // channels (a device with more than two lists each pair), 现场模式 and 刷新,
 // these two shown folded or not; at the foot the two helpers in full
 // (Assistants): the speed and the jump threshold, each paused or resumed on
@@ -26,22 +25,18 @@ import KVJ
 //                  jumpPaused set as the card did. Engine: stop(),
 //                  refreshDevices(), clearError().
 //   surface        the projection's VideoSurface, for the monitor's mirror
-//   entries        the Set's entries (default app.entries): which tracks have
-//                  sound to follow
+//   entries        the Set's entries (default app.entries): whether the
+//                  track has sound to follow
 //   rowHeight      no longer used (the card fills the row it stands in);
 //                  kept so a host that still sets it does not break
-//   tracks         the tracks shown (0, or 0 and 1): the ones it may follow
-//   followTrack    the track followed (kept under "follow/track"), chosen
-//                  here; a track that loses its sound or is no longer shown
-//                  gives way to the main one, never while running
 //   device         the chosen input (devices[deviceIndex]), deviceIndex
 //   channel        the first channel of the chosen pair (0, 2, …)
 //   roomMode       现场模式: on for a microphone, either way by hand
 //   offsetMs       画面偏移 (kept under "output/offset", as the card's)
-//   canStart       the followed track has an entry that is on and has sound
+//   canStart       the track has an entry that is on and has sound
 //   monitorVisible following runs (the monitor shows its picture)
 // The host's listen() / follow() start the engine with device, channel,
-// roomMode and followTrack from here, and offsets the picture by offsetMs.
+// roomMode from here, and offsets the picture by offsetMs.
 Card {
     id: root
 
@@ -49,8 +44,6 @@ Card {
     property var surface: null
     property var entries: app ? app.entries : []
     property real rowHeight: 120
-    property int followTrack: 0
-    property var tracks: [0]
     readonly property var devices: app ? app.devices : []
     // What the input key offers: each device once, or, with more than two
     // channels, once for each pair of them: { device (its index), channel
@@ -81,27 +74,16 @@ Card {
     readonly property bool running: !!app && app.running
     readonly property bool following: !!app && app.following
     readonly property var match: app ? app.match : null
-    // Tracks with something to hear: 0 the main one, 1..3 画面 2..4.
-    readonly property var audioTracks: (tracks || [0]).filter(t => t === (tracks || [0])[0] || (entries || []).some(e => (e.track || 0) === t && !e.silent))
     readonly property bool canStart: !running && !Engine.importing
-                                     && (entries || []).some(e => (e.track || 0) === followTrack && e.enabled !== false && !e.silent)
+                                     && (entries || []).some(e => (e.track || 0) === 0 && e.enabled !== false && !e.silent)
     readonly property bool monitorVisible: following
     // Following hears nothing yet: the monitor says so.
     readonly property var view: app ? app.view : ({})
     readonly property string inputState: view.input ? view.input.state : ""
     readonly property bool quiet: following && ["quiet", "stalled", "waiting"].indexOf(inputState) >= 0
 
-    function trackName(t) {
-        return "画面 " + (t + 1)
-    }
     function setOffset(ms) {
         offsetMs = Math.max(-400, Math.min(400, Math.round(ms / 10) * 10))
-    }
-    // A track that no longer has sound, or is not shown, gives way to the
-    // first one shown.
-    onAudioTracksChanged: {
-        if (!running && (entries || []).length > 0 && audioTracks.indexOf(followTrack) < 0)
-            followTrack = audioTracks.length ? audioTracks[0] : (tracks || [0])[0]
     }
 
     implicitWidth: 228
@@ -116,7 +98,6 @@ Card {
 
     Settings {
         category: "follow"
-        property alias track: root.followTrack
     }
     Settings {
         category: "output"
@@ -214,8 +195,8 @@ Card {
                         ToolTip.delay: 600
                         ToolTip.text: Engine.error.length > 0 ? Engine.error + "\n（点一下清除）"
                                       : root.match ? (root.app.followPaused ? "只监听" : "跟随中") + " · " + root.match.entry.title + " · "
-                                                     + root.app.clock(root.match.position, true) + " · " + root.trackName(root.followTrack)
-                                      : (root.following ? root.app.phaseText(root.app.phase) + " · " : "") + "跟随" + root.trackName(root.followTrack)
+                                                     + root.app.clock(root.match.position, true)
+                                      : root.following ? root.app.phaseText(root.app.phase) : "声学追踪"
 
                     }
                     Text {
@@ -300,66 +281,12 @@ Card {
         }
 
 
-        // Which track it listens to and the input: right under the keys,
-        // folded or not, so both are chosen without ⋯.
+        // The input: right under the keys, folded or not, so it is chosen
+        // without ⋯.
         ColumnLayout {
             id: choice
             Layout.fillWidth: true
             spacing: 5
-            // Which track it listens to, while there are two: a segmented
-            // plate, the one chosen raised.
-            RowLayout {
-                visible: (root.tracks || []).length > 1
-                Layout.fillWidth: true
-                spacing: 8
-                Caption { text: "监听" }
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 28
-                    radius: Theme.radius
-                    color: Theme.inset
-                    Row {
-                        id: trackKeys
-                        anchors.fill: parent
-                        anchors.margins: 2
-                        spacing: 2
-                        Repeater {
-                            model: root.tracks
-                            TextButton {
-                                required property int modelData
-                                readonly property bool on: root.followTrack === modelData
-                                readonly property bool heard: root.audioTracks.indexOf(modelData) >= 0
-                                width: (trackKeys.width - trackKeys.spacing * ((root.tracks || []).length - 1)) / Math.max(1, (root.tracks || []).length)
-                                height: 24
-                                leftPadding: 6
-                                rightPadding: 6
-                                background: Rectangle {
-                                    radius: Theme.radius - 1
-                                    color: parent.on ? Theme.raised : parent.hovered && parent.enabled ? Theme.hover : "transparent"
-                                }
-                                font.weight: on ? Font.DemiBold : Font.Medium
-                                text: root.trackName(modelData)
-                                enabled: on || heard
-                                // While listening the engine changes over at
-                                // once (Engine.followTrack); view.track says so.
-                                onClicked: {
-                                    if (on)
-                                        return
-                                    if (root.running)
-                                        Engine.followTrack(modelData)
-                                    else
-                                        root.followTrack = modelData
-                                }
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 600
-                                ToolTip.text: !heard ? root.trackName(modelData) + " 上还没有带声音的素材"
-                                              : "声学追踪听" + root.trackName(modelData) + "的声音"
-                            }
-                        }
-                    }
-                }
-            }
-
             // The input, its channels with it; 现场模式; 刷新.
             RowLayout {
                 Layout.fillWidth: true
@@ -535,15 +462,6 @@ Card {
             color: parent.lit ? (parent.hovered ? Theme.body : Theme.text)
                  : parent.down ? Theme.selected : parent.hovered && parent.enabled ? Theme.hover : Theme.inset
             Behavior on color { ColorAnimation { duration: 90 } }
-        }
-    }
-    // While listening, the track followed is the engine's (view.track).
-    Connections {
-        target: Engine
-        function onViewChanged() {
-            const t = root.view.track
-            if (root.running && typeof t === "number" && t !== root.followTrack)
-                root.followTrack = t
         }
     }
 

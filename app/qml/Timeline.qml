@@ -6,8 +6,7 @@ import QtQuick.Layouts
 import KVJ
 
 // The track area across the foot of the window, laid out like a video
-// editor's, as a DJ's two decks (画面 1, 画面 2), each on a clock of its
-// own, alike. On top a slim bar
+// editor's: one track (画面). On top a slim bar
 // for the active row (the track row pressed last, its name inked): its
 // zoom keys − (Enter plays it from its cursor)
 // 全览 + (− = \ too) and 缩放同步's link, then how long a jump dissolves. Then the rows
@@ -43,7 +42,7 @@ import KVJ
 //             a track, after what is on it (dropped on its right half) or
 //             in its place (its left half)
 //   removeEntry(id): an entry's 移出轨道 (right click on it)
-//   jump(), jumpRow(row), syncPlay(row), zoomAt(x, factor), zoomStep(factor), fit(), setMark(x): the
+//   jump(), jumpRow(row), zoomAt(x, factor), zoomStep(factor), fit(), setMark(x): the
 //             active row's (Enter, − = \)
 Rectangle {
     id: line
@@ -79,7 +78,7 @@ Rectangle {
     signal removeEntry(string entryId)
 
     readonly property var rows: tracks.length ? tracks
-                                : [{ key: "track:0", kind: "track", track: 0, name: "画面 1", entries: entries, player: player }]
+                                : [{ key: "track:0", kind: "track", track: 0, name: "画面", entries: entries, player: player }]
     readonly property var mainSpec: rows.find(r => r.kind !== "camera" && (r.track || 0) === 0) || null
     readonly property var mainEntries: mainSpec ? (mainSpec.entries || []).filter(e => (e.track || 0) === 0) : []
     readonly property var onAir: Switcher.shownSourcesOf(Switcher.program)
@@ -186,20 +185,6 @@ Rectangle {
     function jump() {
         jumpRow(activeItem)
     }
-    // A row's 同步播放: the other row playing (started if paused), this one
-    // put at the other's time at this very instant and playing too, so the
-    // same videos run (and sound) as one.
-    function syncPlay(r) {
-        const o = r ? r.other : null
-        if (!o || o.playT < 0)
-            return
-        activate(r.key)
-        if (!o.playing)
-            o.togglePlay()
-        r.playAtTime(o.liveT())
-        if (!r.playing)
-            r.togglePlay()
-    }
     function zoomAt(x, factor) {
         if (activeItem)
             activeItem.zoomAt(x, factor)
@@ -211,78 +196,6 @@ Rectangle {
     function fit() {
         if (activeItem)
             activeItem.fit()
-    }
-    // 缩放同步 (the link key after the zoom keys): every track row shows the
-    // same seconds at the same scale as the one moved last (the same two
-    // videos line up, each with its own playhead). Only the active row brings
-    // the view along with its playhead.
-    property bool viewsLocked: true
-    // Two track rows (not 单轨): the switches between them apply.
-    readonly property bool dual: rows.length > 1
-    readonly property bool viewsSynced: viewsLocked && dual
-    // 同步变速 (the link key on 画面 2's row): 画面 2 plays at 画面 1's speed;
-    // either row's speed keys change both (the host links the players).
-    property bool tempoLinked: true
-    // New keys: both start on once on every computer, whatever was kept.
-    Settings {
-        category: "timeline"
-        property alias viewsLink: line.viewsLocked
-        property alias tempoLink: line.tempoLinked
-    }
-    function mirror(from) {
-        if (!viewsLocked || !from)
-            return
-        for (const r of rowItems) {
-            if (!r || r === from || r.camera)
-                continue
-            r.zoom = from.pps
-            r.viewStart = from.viewLeft
-            r.touchedAt = from.touchedAt
-            r.keep()
-        }
-    }
-    onViewsSyncedChanged: if (viewsSynced) mirror(activeItem)
-    // Synced, the one view follows the playheads it shows: one outside it is
-    // let be; once one inside reaches its right end the view moves on,
-    // keeping both in sight when they fit (centred between them), else
-    // paging on with the one that reached the end. Not for a while after a
-    // row was zoomed or moved by hand.
-    // Which rows' playheads the view showed at the last look: one that was
-    // shown and is past the end now crossed it between two looks.
-    property var shownBefore: ({})
-    function followTogether() {
-        const rows = rowItems.filter(r => !!r && !r.camera)
-        const ref = activeItem
-        if (!ref || !ref.zoomed)
-            return
-        const left = ref.viewLeft, span = ref.span, end = left + span * 0.97
-        const shown = {}
-        for (const r of rows)
-            shown[r.key] = r.playing && r.playT >= left && r.playT <= end
-        const before = shownBefore
-        shownBefore = shown
-        if (rows.some(r => Date.now() - r.touchedAt < 4000))
-            return
-        // Reached the end: inside it now, or was shown a moment ago.
-        const reached = rows.filter(r => r.playing && r.playT > end && (before[r.key] || r.playT <= left + span))
-        if (!reached.length)
-            return
-        const seen = rows.filter(r => shown[r.key] || reached.indexOf(r) >= 0).map(r => r.playT)
-        const lo = Math.min(...seen), hi = Math.max(...seen)
-        const next = hi - lo <= span * 0.8 ? Math.max(hi - span * 0.9, (lo + hi) / 2 - span / 2)
-                                          : hi - span * 0.1
-        ref.viewStart = Math.max(0, Math.min(next, ref.extent - span))
-        ref.keep()
-        mirror(ref)
-        shownBefore = {}
-        for (const r of rows)
-            shownBefore[r.key] = r.playing && r.playT >= ref.viewLeft && r.playT <= ref.viewLeft + span * 0.97
-    }
-    Timer {
-        interval: 100
-        repeat: true
-        running: line.viewsSynced && line.visible
-        onTriggered: line.followTogether()
     }
     function setMark(x) {
         if (activeItem)
@@ -433,20 +346,8 @@ Rectangle {
                     enabled: !!line.activeItem && line.activeItem.total > 0 && line.activeItem.pps < line.activeItem.maxScale - 1e-6
                     onClicked: line.zoomStep(1.3)
                 }
-                IconButton {
-                    visible: line.dual
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    iconName: "link-2"
-                    iconSize: 15
-                    // On: the link in ink, no plate; off: faint.
-                    icon.color: !enabled ? Theme.faint : line.viewsLocked ? Theme.text : hovered ? Theme.muted : Theme.faint
-                    tip: line.viewsLocked ? "缩放同步：开（点一下关）\n画面 1 和画面 2 用同样的缩放、显示同一段时间，调一条另一条跟着变；各自播到哪里互不影响"
-                                          : "缩放同步：关（点一下开）\n开着时两条轨道用同样的缩放、显示同一段时间"
-                    onClicked: line.viewsLocked = !line.viewsLocked
-                }
             }
-            // 渐变, the one dissolve: 上屏, [ / ] and every jump, by hand or
+            // 渐变, the one dissolve: 上屏, [ and every jump, by hand or
             // by acoustic tracking, this long; 0 cuts straight. Apart from
             // the zoom keys, under its own mark (two pictures overlapping).
             Item { implicitWidth: 14 }

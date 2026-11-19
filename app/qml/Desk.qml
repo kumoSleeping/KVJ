@@ -80,35 +80,17 @@ Item {
     function heightText(h) {
         return h > 0 ? h + "p" : "原始"
     }
-    // The tracks' own sound (an AudioFollower each). `soundLive` is the
-    // sound key: on or off. What on plays is set in the popover: the top
-    // layer's track (顶层声音, the default), or 画面 1 and 画面 2 by their own
-    // switches (both on, the same videos make a cue mix), each at its own
-    // volume, on one output (an id from their devices, empty for the
-    // system's default).
+    // The track's own sound (an AudioFollower), at its own volume on an
+    // output of its own (an id from its devices, empty for the system's
+    // default).
     property var sound: null
-    property var sound2: null
+    // The sound key: the track's own sound, on or off.
     property bool soundLive: false
-    property bool soundOn: false
-    property bool soundOn2: false
-    // 顶层声音: only the track whose layer is on top on the air is heard
-    // (each its own volume); the switches of the tracks wait meanwhile.
-    property bool soundTopOnly: true
-    // The one track shown in 单轨 (-1 with both): only its sound is heard,
-    // by its own switch and volume, so switching keeps the sound as it was.
-    property int solo: -1
-    // With nothing chosen, on still plays something: the top layer's.
-    readonly property bool topOnly: soundTopOnly || (!soundOn && !soundOn2)
-    // The source on top on the air (Timeline.onTop), set by the host.
-    property string topSource: ""
-    readonly property bool hears1: soundLive && solo !== 1 && (topOnly ? topSource === "track:0" : soundOn)
-    readonly property bool hears2: soundLive && solo !== 0 && (topOnly ? topSource === "track:1" : soundOn2)
-    readonly property bool anySound: soundLive && (topOnly || hears1 || hears2)
+    readonly property bool hears: soundLive
+    readonly property bool anySound: soundLive
     property string soundDevice: ""
     property real soundVolume: 0.8
-    property real soundVolume2: 0.8
-    readonly property string soundError: hears1 && sound && sound.error ? sound.error
-                                       : hears2 && sound2 && sound2.error ? sound2.error : ""
+    readonly property string soundError: hears && sound && sound.error ? sound.error : ""
 
     // The picture's shape, the projection's (Projection.aspect): the monitors,
     // the stickers and the danmaku lanes all take it.
@@ -119,24 +101,9 @@ Item {
         property alias quality: heightBox.currentIndex
         property alias frames: fpsBox.currentIndex
         property alias fullscreen: fullscreen.checked
-        property alias sound: desk.soundOn
         property alias soundDevice: desk.soundDevice
         property alias soundVolume: desk.soundVolume
-        property alias sound2: desk.soundOn2
-        property alias soundVolume2: desk.soundVolume2
-        // New keys: what on plays starts at 顶层声音 once on every computer,
-        // whatever was kept before; the key itself starts as the sound was.
-        property alias topSound: desk.soundTopOnly
         property alias soundLive: desk.soundLive
-        property bool soundLiveKept: false
-        // The old ones, read once to carry the sound on as it was.
-        property bool soundTopOnly: false
-        Component.onCompleted: {
-            if (!soundLiveKept) {
-                desk.soundLive = desk.soundOn || desk.soundOn2 || soundTopOnly
-                soundLiveKept = true
-            }
-        }
     }
     // The shape the projection will have before it opens: the chosen screen's
     // when it fills it, else its 16:9 window.
@@ -321,82 +288,52 @@ Item {
                 Layout.fillWidth: true
                 text: "开声音时播放"
             }
-            Toggle {
-                text: "顶层声音"
-                checked: desk.soundTopOnly
-                onToggled: desk.soundTopOnly = checked
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: "只听观众画面最上层那条轨道的声音，换到另一条在最上层时声音跟着换（各自的音量照旧）。关掉它再选画面 1、画面 2"
-            }
-            // Each track's sound, off by default (the room hears the DJ), on
-            // an output of its own: headphones to listen in, or the speakers.
-            // Both on, they mix there (a cue mix of the same videos). How loud
-            // and where can be set before it is turned on.
-            // By number, not by a list of values: a list made anew at each
-            // step of a drag would make the slider anew under the finger.
-            Repeater {
-                model: desk.solo < 0 ? 2 : 1
-                RowLayout {
-                    id: soundRow
-                    required property int index
-                    // The track: both in turn, or the one shown.
-                    readonly property int track: desk.solo < 0 ? index : desk.solo
-                    readonly property bool on: track === 0 ? desk.soundOn : desk.soundOn2
-                    readonly property real volume: track === 0 ? desk.soundVolume : desk.soundVolume2
-                    function setVolume(v) {
-                        v = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100
-                        if (track === 0)
-                            desk.soundVolume = v
-                        else
-                            desk.soundVolume2 = v
-                    }
+            // Off by default (the room hears the DJ), on an output of its
+            // own: headphones to listen in, or the speakers. How loud and
+            // where can be set before it is turned on. 1 % a press (held, it
+            // goes on); the slider drags and, under the wheel, steps by 1 %.
+            RowLayout {
+                id: soundRow
+                readonly property real volume: desk.soundVolume
+                function setVolume(v) {
+                    desk.soundVolume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100
+                }
+                Layout.fillWidth: true
+                spacing: 4
+                IconButton {
+                    implicitWidth: 22
+                    implicitHeight: 22
+                    iconSize: 12
+                    iconName: "minus"
+                    tip: "音量 −1%"
+                    autoRepeat: true
+                    onClicked: soundRow.setVolume(soundRow.volume - 0.01)
+                }
+                Seek {
                     Layout.fillWidth: true
-                    spacing: 4
-                    Toggle {
-                        Layout.rightMargin: 4
-                        enabled: !desk.soundTopOnly
-                        text: "画面 " + (soundRow.track + 1)
-                        checked: soundRow.on
-                        onToggled: soundRow.track === 0 ? desk.soundOn = checked : desk.soundOn2 = checked
-                    }
-                    // 1 % a press (held, it goes on); the slider drags and,
-                    // under the wheel, steps by 1 %.
-                    IconButton {
-                        implicitWidth: 22
-                        implicitHeight: 22
-                        iconSize: 12
-                        iconName: "minus"
-                        tip: "音量 −1%"
-                        autoRepeat: true
-                        onClicked: soundRow.setVolume(soundRow.volume - 0.01)
-                    }
-                    Seek {
-                        Layout.fillWidth: true
-                        from: 0
-                        to: 1
-                        stepSize: 0.01
-                        wheelEnabled: true
-                        value: soundRow.volume
-                        onMoved: soundRow.setVolume(value)
-                    }
-                    IconButton {
-                        implicitWidth: 22
-                        implicitHeight: 22
-                        iconSize: 12
-                        iconName: "plus"
-                        tip: "音量 +1%"
-                        autoRepeat: true
-                        onClicked: soundRow.setVolume(soundRow.volume + 0.01)
-                    }
-                    Text {
-                        Layout.preferredWidth: 38
-                        horizontalAlignment: Text.AlignRight
-                        text: Math.round(soundRow.volume * 100) + "%"
-                        font.pixelSize: Theme.sizeSm
-                        font.features: { "tnum": 1 }
-                        color: (desk.topOnly ? (soundRow.track === 0 ? desk.hears1 : desk.hears2) : soundRow.on) ? Theme.body : Theme.faint
-                    }
+                    from: 0
+                    to: 1
+                    stepSize: 0.01
+                    wheelEnabled: true
+                    value: soundRow.volume
+                    onMoved: soundRow.setVolume(value)
+                }
+                IconButton {
+                    implicitWidth: 22
+                    implicitHeight: 22
+                    iconSize: 12
+                    iconName: "plus"
+                    tip: "音量 +1%"
+                    autoRepeat: true
+                    onClicked: soundRow.setVolume(soundRow.volume + 0.01)
+                }
+                Text {
+                    Layout.preferredWidth: 38
+                    horizontalAlignment: Text.AlignRight
+                    text: Math.round(soundRow.volume * 100) + "%"
+                    font.pixelSize: Theme.sizeSm
+                    font.features: { "tnum": 1 }
+                    color: desk.soundLive ? Theme.body : Theme.faint
                 }
             }
             Select {

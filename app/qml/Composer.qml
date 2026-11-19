@@ -768,18 +768,12 @@ ColumnLayout {
                     rightPadding: 0
                     // What plays, said only in its tooltip.
                     readonly property string playing: !out || !out.soundLive ? ""
-                          : out.topOnly ? "顶层声音"
-                          // On, but 单轨 shows a track not chosen: nothing plays.
-                          : !out.anySound ? "这条轨道没选"
-                          : out.solo >= 0 ? "画面 " + (out.solo + 1) + " · " + Math.round((out.solo === 1 ? out.soundVolume2 : out.soundVolume) * 100) + "%"
-                          : out.hears1 && out.hears2 ? "画面 1+2"
-                          : out.hears1 ? "画面 1 · " + Math.round(out.soundVolume * 100) + "%"
-                          : "画面 2 · " + Math.round(out.soundVolume2 * 100) + "%"
+                          : "素材原声 · " + Math.round(out.soundVolume * 100) + "%"
                     onClicked: out.soundLive = !out.soundLive
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
                     ToolTip.text: out && out.soundLive ? "声音开：" + playing + "（点一下关）"
-                                                       : "声音关（点一下开，播放什么在右边的小键里选）"
+                                                       : "声音关（点一下开，音量和输出在右边的小键里选）"
                     Rectangle {
                         visible: !!soundKey.out && soundKey.out.soundError.length > 0
                         x: parent.width - 9

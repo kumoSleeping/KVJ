@@ -48,15 +48,12 @@ ApplicationWindow {
         return sets.length ? sets[0] : null
     }
     readonly property var entries: currentSet ? currentSet.entries : []
-    // Tracks: every entry is on one, 0 the main track, 1..3 the aux ones (画面
-    // 2..4); `e.track || 0` since the engine may leave it out. This window's
-    // player (transport, the timeline, cue/nextOn/tick) plays the main track
-    // only; the aux tracks get players of their own.
+    // One track: every entry placed is on it (track 0; `e.track || 0` since
+    // the engine may leave it out), and this window's player plays it.
     function isMain(e) { return (e.track || 0) === 0 }
     readonly property var mainEntries: entries.filter(app.isMain)
-    // The track following listens for (Engine.start); only its entries are
-    // matched. The engine says which one a session follows in `view.track`.
-    readonly property int followTrack: strip.followTrack
+    // The engine's number of the one track, for Engine.start.
+    readonly property int followTrack: 0
     readonly property var view: Engine.view
     readonly property string phase: view.phase || ""
     readonly property bool running: ["indexing", "permission", "listening", "matched", "searching"].indexOf(phase) >= 0
@@ -73,19 +70,15 @@ ApplicationWindow {
     readonly property bool followPaused: tempoPaused && jumpPaused
     readonly property bool aiLeads: following && !followPaused
     readonly property bool aiPicture: aiLeads && !tempoPaused && !jumpPaused && !!match
-    // Following leads the main track's picture (the player's), or else that of
-    // the aux track it follows (its TrackPlayer): the main one plays on.
-    readonly property bool aiMain: aiPicture && followTrack === 0
-    // The player following steers and hands back to: the main one's, or the
-    // followed aux track's.
-    readonly property var followedPlayer: followTrack === 0 ? transport : auxPlayers[followTrack - 1].clock
+    // Following leads the picture.
+    readonly property bool aiMain: aiPicture
+    // The player following steers and hands back to.
+    readonly property var followedPlayer: transport
     readonly property bool manual: !aiLeads
     // The player's keys no helper at work owns: the speed while 对速 is paused,
     // play and seeking while 跳转 is.
-    // The main player's own keys: free unless following leads it (following
-    // an aux track leaves the main one to the operator).
-    readonly property bool manualTempo: manual || tempoPaused || followTrack !== 0
-    readonly property bool manualSeek: manual || jumpPaused || followTrack !== 0
+    readonly property bool manualTempo: manual || tempoPaused
+    readonly property bool manualSeek: manual || jumpPaused
     // Something on the followed track to follow that can be heard: a silent
     // entry is never followed.
     readonly property bool canStart: !running && !!currentSet && entries.some(e => e.enabled !== false && !e.silent && (e.track || 0) === followTrack) && !Engine.importing
@@ -193,14 +186,7 @@ ApplicationWindow {
         const p = app.followedPlayer
         if (app.aiLeads || p.tempo === p.ownTempo)
             return
-        // An aux track's own speed may lie beyond the main player's range.
-        if (p === transport) {
-            p.setTempo(p.ownTempo)
-        } else {
-            const at = p.now()
-            p.tempo = p.ownTempo
-            p.anchor(at)
-        }
+        p.setTempo(p.ownTempo)
     }
     // One helper paused: the player has the picture and the helper at work moves
     // it, measured against the picture itself.
@@ -275,23 +261,14 @@ ApplicationWindow {
             transport.load(entry, at, true)
         app.tick()
     }
-    // The keys act on the track row last pressed on the timeline (its
-    // activeTrack): 画面 1's player is this window's own, the others their
-    // TrackPlayer, whose keys rest while following leads it.
-    readonly property int keyTrack: Math.max(0, timeline.activeTrack)
-    readonly property var keyPlayer: keyTrack > 0 ? app.auxPlayers[keyTrack - 1] : null
     function toggle() {
-        if (app.keyPlayer) {
-            app.keyPlayer.toggle()
-            return
-        }
         if (!app.manualSeek)
             return
         transport.toggle()
         app.tick()
     }
-    // A paused track that comes onto the picture (a quick cut, [ / ], 跳转置顶,
-    // 投放, dragged in while following) starts playing. What is on the picture
+    // The track coming onto the picture while paused (a quick cut, [, 跳转置顶,
+    // 上屏, dragged in while following) starts playing. What is on the picture
     // as KVJ starts is only noted.
     property var shownBefore: null
     function noteShown() {
@@ -308,75 +285,34 @@ ApplicationWindow {
             return
         const now = Switcher.shownSourcesOf(Switcher.program)
         app.shownBefore = now
-        for (const id of now) {
-            if (before.indexOf(id) >= 0 || !id.startsWith("track:"))
-                continue
-            const t = Number(id.substring(6))
-            if (t === 0) {
-                if (app.manualSeek && transport.entry && !transport.playing) {
-                    transport.toggle()
-                    app.tick()
-                }
-            } else {
-                const p = app.auxPlayers[t - 1]
-                if (p && !p.playing)
-                    p.toggle()
-            }
+        if (now.indexOf("track:0") >= 0 && before.indexOf("track:0") < 0
+                && app.manualSeek && transport.entry && !transport.playing) {
+            transport.toggle()
+            app.tick()
         }
     }
     function seekBy(seconds) {
-        if (app.keyPlayer) {
-            const p = app.keyPlayer
-            if (p.entry)
-                p.seek(p.entry, p.now() + seconds)
-            return
-        }
         if (!app.manualSeek || !transport.entry)
             return
         transport.seek(transport.now() + seconds)
         app.tick()
     }
     function nudgeTempo(step) {
-        if (app.keyPlayer && !timeline.tempoLinked) {
-            if (!app.keyPlayer.lead)
-                app.keyPlayer.setSpeed(app.keyPlayer.speed + step)
-            return
-        }
         if (app.manualTempo)
             transport.setTempo(transport.tempo + step)
     }
     // The picture ahead (direction > 0) or back by playing faster or slower
     // until `letGo` (or for `ms`), instead of a jump.
     function nudge(direction, ms) {
-        // 同步变速: 画面 1 is bent and 画面 2 plays at its speed, bend and
-        // all; paused, both step.
-        if (timeline.tempoLinked) {
-            if (!app.manualSeek || !app.manualTempo || !transport.entry)
-                return
-            transport.nudge(direction, ms || 0)
-            if (!transport.playing && aux1.entry && !aux1.lead)
-                aux1.clock.nudge(direction, ms || 0)
-            app.tick()
-            return
-        }
-        if (app.keyPlayer) {
-            const p = app.keyPlayer
-            if (!p.lead && p.entry)
-                p.clock.nudge(direction, ms || 0)
-            return
-        }
         if (!app.manualSeek || !app.manualTempo || !transport.entry)
             return
         transport.nudge(direction, ms || 0)
         app.tick()
     }
     // A nudge key let go (main.cpp sees the release; 0 when the app loses the
-    // keyboard, which would never hear it): every player, the row may have
-    // changed meanwhile.
+    // keyboard, which would never hear it).
     function letGo(direction) {
         transport.letGo(direction)
-        for (const p of app.auxPlayers)
-            p.clock.letGo(direction)
     }
     Connections {
         target: Qt.application
@@ -454,7 +390,7 @@ ApplicationWindow {
     // second press does; "effect <key> <0–1>" sets an effect, "swap <a> <b>"
     // swaps two of the rail's places (Live.layout); "set <no.>" chooses that Set as the sidebar does;
     // "library 0|1" puts the column at the left away or brings it out.
-    // "single 0|1" switches 单轨 on or off; "zoom <0.4–1>" sizes the board's view;
+    // "boardzoom <0.4–1>" sizes the board's view;
     // "dragsim X Y | off" shows the track rows as a drag at (X, Y) would.
     // "cc <number> <value>" acts as the controller's control change would,
     // "midi" answers the controller's state.
@@ -494,7 +430,6 @@ ApplicationWindow {
         case "fill": mixer.fill(Math.max(0, mixer.selected)); break
         case "revert": Switcher.revert(); break
         case "library": app.libraryShown = Number(w[1] || 0) > 0; break
-        case "single": app.setSingle(Number(w[1] || 0) > 0); break
         case "boardzoom": mixer.setZoom(Number(w[1] || 1)); break
         case "dragsim":
             timeline.dropTitle = "测试.mp4"
@@ -589,7 +524,7 @@ ApplicationWindow {
     // the engine has it placed (an import takes a moment).
     property var replacing: null  // { track, url, playing }
     function trackPlayer(t) {
-        return t === 0 ? transport : app.auxPlayers[t - 1].clock
+        return transport
     }
     function switchWhenPlaced(track, url) {
         app.replacing = { track: track, url: url, playing: app.trackPlayer(track).playing }
@@ -625,11 +560,9 @@ ApplicationWindow {
     function placedOn(track) {
         return app.entries.filter(e => (e.track || 0) === track && e.enabled !== false)
     }
-    // A double-click in the drawer: onto the first track from the top with
-    // nothing on it, else the first track's end.
+    // A double-click in the drawer: after what is on the track.
     function placeAnywhere(ids) {
-        const empty = app.trackRows.find(r => app.placedOn(r.track).length === 0)
-        app.placeOn(ids, empty ? empty.track : 0)
+        app.placeOn(ids, 0)
     }
 
     // —— The files at the left (Library) ——
@@ -689,10 +622,9 @@ ApplicationWindow {
         if (fresh.length)
             app.addUrls(fresh, track)
     }
-    // A double-click on videos at the left: onto the first empty track, else after the first's.
+    // A double-click on videos at the left: after what is on the track.
     function filesAnywhere(urls) {
-        const empty = app.trackRows.find(r => app.placedOn(r.track).length === 0)
-        app.dropFilesOn(urls, empty ? empty.track : 0, true)
+        app.dropFilesOn(urls, 0, true)
     }
     // KVJ keeps one library of videos (the engine's first Set): an older
     // document with several is made one, an empty one gets its library.
@@ -703,6 +635,16 @@ ApplicationWindow {
             Engine.createSet("素材库")
         else if (app.sets.length > 1)
             Engine.mergeSets()
+        else
+            app.oneTrack()
+    }
+    // KVJ has one track: what an older document kept on a second one (画面 2)
+    // is moved onto it, after what it holds.
+    function oneTrack() {
+        const s = app.currentSet
+        const others = s ? s.entries.filter(e => (e.track || 0) !== 0).map(e => e.id) : []
+        if (others.length)
+            Engine.setTrack(s.id, others, 0)
     }
     Connections {
         target: Engine
@@ -739,57 +681,6 @@ ApplicationWindow {
     Transport {
         id: transport
     }
-    // The aux tracks' own players (画面 2..4), each on its own clock; the
-    // one following follows plays the music's place instead (auxTiming).
-    readonly property var auxPlayers: [aux1, aux2, aux3]
-    // The aux tracks of the Set shown on the timeline; what one plays stays
-    // while another Set is looked at (TrackPlayer.arrive).
-    readonly property var auxEntries: app.entries
-    TrackPlayer {
-        id: aux1
-        track: 1
-        entries: app.auxEntries.filter(e => (e.track || 0) === 1)
-        lead: app.aiPicture && app.followTrack === 1 ? { match: app.match, offsetMs: strip.offsetMs } : null
-        // Linked (同步变速), 画面 1's speed as played, a held bend included.
-        mainRate: timeline.tempoLinked ? app.shownSpeed : app.shownTempo
-    }
-    // 同步变速 on: 画面 2 at 画面 1's speed exactly; off: it keeps the
-    // speed it had, on its own again.
-    Connections {
-        target: timeline
-        function onTempoLinkedChanged() { app.linkTempo() }
-    }
-    function linkTempo() {
-        if (timeline.tempoLinked) {
-            aux1.speed = 1
-            aux1.followMain = true
-        } else if (aux1.followMain) {
-            aux1.speed = Math.round(app.shownTempo * 1000) / 1000
-            aux1.followMain = false
-        }
-    }
-    TrackPlayer {
-        id: aux2
-        track: 2
-        entries: app.auxEntries.filter(e => (e.track || 0) === 2)
-        lead: app.aiPicture && app.followTrack === 2 ? { match: app.match, offsetMs: strip.offsetMs } : null
-        mainRate: app.shownTempo
-    }
-    TrackPlayer {
-        id: aux3
-        track: 3
-        entries: app.auxEntries.filter(e => (e.track || 0) === 3)
-        lead: app.aiPicture && app.followTrack === 3 ? { match: app.match, offsetMs: strip.offsetMs } : null
-        mainRate: app.shownTempo
-    }
-    // What an aux track's picture shows: its player's clock, or the music's
-    // place while following follows it (TrackPlayer.lead).
-    function auxTiming(track) {
-        const p = app.auxPlayers[track - 1]
-        return { entry: p.entry, position: p.position, rate: p.rate, clockAtMs: p.clockAtMs, offsetMs: p.offsetMs,
-                 // Paused (and not followed), it cuts, as the main track does.
-                 cut: p.clock.cutting || (!p.lead && !p.clock.playing) }
-    }
     Timer {
         interval: 50
         repeat: true
@@ -810,7 +701,6 @@ ApplicationWindow {
         fadeMs: app.fadeOn && !transport.cutting && (app.aiMain || transport.playing) ? app.fadeMs : 0
         maxHeight: desk.maxHeight
         maxFps: desk.maxFps
-        auxTimings: [app.auxTiming(1), app.auxTiming(2), app.auxTiming(3)]
         cameraIds: app.cameraIds
         wantedIds: desk.allIds
     }
@@ -821,89 +711,19 @@ ApplicationWindow {
         id: sourceStore
         category: "sources"
         property string cameras: "[]"
-        property string tracks: "[]"
-        property alias single: app.singleTrack
-        property alias solo: app.soloTrack
         Component.onCompleted: {
             try {
                 app.cameraIds = JSON.parse(cameras)
             } catch (e) {
                 app.cameraIds = []
             }
-            // In 单轨 the track not kept waits aside, in 双轨 both are back;
-            // the layers of any others wait aside.
+            // Layouts kept from when there were two tracks: the one track's
+            // layer is back if it waited aside, the others' are gone.
             Qt.callLater(() => {
-                for (const t of [0, 1]) {
-                    if (app.singleTrack && t !== app.soloTrack)
-                        Switcher.setAside("track:" + t)
-                    else
-                        Switcher.bringBack("track:" + t)
-                }
-                for (const t of [2, 3])
-                    Switcher.setAside("track:" + t)
+                Switcher.bringBack("track:0")
+                Switcher.rename({ "track:1": "", "track:2": "", "track:3": "" })
             })
         }
-    }
-    // 单轨: one track on the timeline and the board, the one that was
-    // playing (soloTrack), so its picture and sound carry on untouched; the
-    // other stops, its entries stay on it and its layer waits aside until
-    // 双轨 brings it back where it was.
-    property bool singleTrack: false
-    property int soloTrack: 0
-    // The track 单轨 set aside was playing then (setSingle).
-    property bool asideWasPlaying: false
-    // The track to keep: the one following follows while it runs, else the
-    // one playing, else the one on top on the air when both play, else the
-    // row last pressed on the timeline (the one the keys act on).
-    function keptTrack() {
-        if (app.running && (app.followTrack === 0 || app.followTrack === 1))
-            return app.followTrack
-        const playing = [transport.playing, aux1.playing]
-        if (playing[0] !== playing[1])
-            return playing[1] ? 1 : 0
-        if (!playing[0] && (timeline.activeTrack === 0 || timeline.activeTrack === 1))
-            return timeline.activeTrack
-        return timeline.onTop === "track:1" ? 1 : 0
-    }
-    function setSingle(on) {
-        if (on === app.singleTrack)
-            return
-        if (on) {
-            const keep = app.keptTrack()
-            const other = 1 - keep
-            // Paused while set aside, and started again when it comes back.
-            app.asideWasPlaying = other === 1 ? aux1.playing : transport.playing
-            if (other === 1 && aux1.playing)
-                aux1.toggle()
-            else if (other === 0 && transport.playing && app.manualSeek) {
-                transport.toggle()
-                app.tick()
-            }
-            Switcher.setAside("track:" + other)
-            app.soloTrack = keep
-            // Following listens to the track shown.
-            if (!app.running)
-                strip.followTrack = keep
-        } else {
-            // Back where it was, but under the track kept, which stays the
-            // picture whether the other plays or not: not a track coming onto
-            // the picture, which playShown would start; playing again if 单轨
-            // paused it.
-            const other = 1 - app.soloTrack
-            app.shownBefore = null
-            Switcher.bringBack("track:" + other, "track:" + app.soloTrack)
-            app.noteShown()
-            if (app.asideWasPlaying) {
-                if (other === 1 && !aux1.playing)
-                    aux1.toggle()
-                else if (other === 0 && !transport.playing && app.manualSeek && transport.entry) {
-                    transport.toggle()
-                    app.tick()
-                }
-            }
-            app.asideWasPlaying = false
-        }
-        app.singleTrack = on
     }
     function setCameras(ids) {
         app.cameraIds = ids
@@ -974,18 +794,10 @@ ApplicationWindow {
         app.setCameras(app.cameraIds.filter(c => "camera:" + c !== key))
         Switcher.rename({ [key]: "" })
     }
-    // Two tracks, as a DJ's two decks, or one (单轨).
-    readonly property var shownTracks: app.singleTrack ? [app.soloTrack] : [0, 1]
-    readonly property var shownAux: app.shownTracks.filter(t => t > 0)
-    // The timeline's rows: the tracks shown.
-    readonly property var trackRows: app.shownTracks.map(t => {
-        if (t === 0)
-            return { key: "track:0", kind: "track", track: 0, name: "画面 1",
-                     entries: app.entries.filter(app.isMain), player: app }
-        const p = app.auxPlayers[t - 1]
-        return { key: "track:" + t, kind: "track", track: t, name: "画面 " + (t + 1), entries: p.entries, player: p }
-    })
-    // The mixer's sources: the tracks, then the cameras. Names only once
+    // The timeline's one row.
+    readonly property var trackRows: [{ key: "track:0", kind: "track", track: 0, name: "画面",
+                                        entries: app.mainEntries, player: app }]
+    // The mixer's sources: the track, then the cameras. Names only once
     // there are cameras: the list wakes the camera stack.
     readonly property var sources: {
         const list = app.trackRows.map(r => ({ id: r.key, name: r.name, empty: app.placedOn(r.track).length === 0 }))
@@ -1010,12 +822,11 @@ ApplicationWindow {
         if (placed.length)
             app.takeOffTrack(app.currentSet, placed)
     }
-    // Each track's sound on its own timing (desk.hears1 / hears2: the sound
-    // key on, and what it plays): the picture is a mix, the sound is chosen
-    // per track; both on, one mix.
+    // The track's own sound, in step with its picture (desk.hears: the sound
+    // key on).
     AudioFollower {
         id: sound
-        enabled: desk.hears1
+        enabled: desk.hears
         source: app.shownEntry && !app.shownEntry.silent ? app.shownEntry.path : ""
         position: projection.position
         rate: projection.rate
@@ -1023,18 +834,6 @@ ApplicationWindow {
         offsetMs: projection.offsetMs
         device: desk.soundDevice
         volume: desk.soundVolume
-    }
-    AudioFollower {
-        id: sound2
-        readonly property var timing: app.auxTiming(1)
-        enabled: desk.hears2
-        source: timing.entry && !timing.entry.silent ? timing.entry.path : ""
-        position: timing.position
-        rate: timing.rate
-        clockAtMs: timing.clockAtMs
-        offsetMs: timing.offsetMs
-        device: desk.soundDevice
-        volume: desk.soundVolume2
     }
     Settings {
         category: "player"
@@ -1140,20 +939,13 @@ ApplicationWindow {
         enabled: app.keysLive
         onActivated: timeline.zoomStep(1.3)
     }
-    // [ and ] put 画面 1 / 画面 2 on the air alone (a track's 投放 key).
+    // [ puts the track's picture over everything else on the air (its 快切 key).
     Shortcut {
         sequence: "["
         context: Qt.ApplicationShortcut
         autoRepeat: false
-        enabled: app.keysLive && app.shownTracks.indexOf(0) >= 0
+        enabled: app.keysLive
         onActivated: mixer.takeLive("track:0")
-    }
-    Shortcut {
-        sequence: "]"
-        context: Qt.ApplicationShortcut
-        autoRepeat: false
-        enabled: app.keysLive && app.shownTracks.indexOf(1) >= 0
-        onActivated: mixer.takeLive("track:1")
     }
     Shortcut {
         sequence: "\\"
@@ -1201,8 +993,6 @@ ApplicationWindow {
             status: app.running ? app.phaseText(app.phase) : ""
             drawerOpen: app.libraryShown
             onToggleDrawer: app.libraryShown = !app.libraryShown
-            singleTrack: app.singleTrack
-            onToggleSingle: app.setSingle(!app.singleTrack)
         }
 
         // The canvas across the whole width.
@@ -1333,7 +1123,6 @@ ApplicationWindow {
                             app: app
                             surface: projection.surface
                             rowHeight: timeline.mainRowHeight
-                            tracks: app.shownTracks
                         }
                         Item { Layout.fillHeight: true }
                     }
@@ -1362,9 +1151,6 @@ ApplicationWindow {
                 entry: projection.entry
                 projection: projection
                 sound: sound
-                sound2: sound2
-                topSource: timeline.onTop
-                solo: app.singleTrack ? app.soloTrack : -1
                 sourceIds: app.sources.map(s => s.id)
                 monitorWidth: mixer.pictureWidth
             }
@@ -1376,9 +1162,8 @@ ApplicationWindow {
             objectName: "timeline"
             Layout.fillWidth: true
             entries: app.mainEntries
-            // Two tracks, each its own play
-            // bar; entries dragged from the drawer or files from the Finder
-            // onto a row replace what is on that track.
+            // Entries dragged from the drawer or files from the Finder
+            // onto the row replace what is on the track, or go after it.
             tracks: app.trackRows
             textures: desk.textures
             followTrack: app.followTrack
@@ -1481,8 +1266,6 @@ ApplicationWindow {
     // `--add <file or folder>` adds it at start, the same way the add keys do.
     Component.onCompleted: {
         Qt.callLater(app.noteShown)
-        if (timeline.tempoLinked)
-            Qt.callLater(app.linkTempo)
         const args = Qt.application.arguments
         for (let i = 0; i + 1 < args.length; ++i)
             if (args[i] === "--add")
