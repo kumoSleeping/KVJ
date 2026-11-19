@@ -135,6 +135,12 @@ public:
     Q_INVOKABLE void followTrack(int track);
     Q_INVOKABLE void clearError();
     Q_INVOKABLE static QUrl fileUrl(const QString &path) { return QUrl::fromLocalFile(path); }
+    // Whether a file URL is a folder (one dropped on the files' column is added).
+    Q_INVOKABLE static bool isFolder(const QUrl &url);
+    // The pictures on the clipboard, to post on the board (⌘V): picture
+    // files copied, else a picture itself, saved as a PNG under the data
+    // folder's `pasted` (a sticker needs a file); none, an empty list.
+    Q_INVOKABLE static QList<QUrl> pastedImages();
     // The engine's monotonic clock; matched.clock_at_ms is on it.
     Q_INVOKABLE static double clockMs();
     // Where the Set document and caches live: $KVJ_DATA_DIR, else the app's data folder.

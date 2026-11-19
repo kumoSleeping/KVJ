@@ -9,10 +9,13 @@ import KVJ
 
 // The board: the one place the picture is seen and made. Every picture
 // source is a layer on it; a source newly there waits off the picture
-// (Switcher.stack), listed in 预备 at the window's left (Library) until it
-// is brought in; cameras are taken in with + 相机 and let go from their
-// layer's menu. Images dragged in are posted as stickers where they are let
-// go on the picture; the effects, the words (文字, beside + 相机) and the
+// (Switcher.stack), a chip under the picture (画面 1, 画面 2, the cameras:
+// filled while on it) until it is brought in by a click or dragged on;
+// cameras are taken in with + 相机 and let go from their chip's or layer's
+// menu. Images dragged in, from the files at the left or from elsewhere, are
+// posted as stickers where they are let go on the picture, and pasted ones
+// (⌘V: files copied, or a picture itself) in its middle; nothing is kept of
+// them but what is on it. A sticker's key lays its picture as a layer; the effects, the words (文字, beside + 相机) and the
 // reactions on the air show on it as they do for the audience. Under the
 // picture at its right edge: the lock (实时 or 确认后上屏), 撤回 and the check
 // (上屏). In 实时 every change here is on the air at once; locked, the audience
@@ -29,13 +32,14 @@ import KVJ
 // straight line pulls out its one bend (a press on a bent one only chooses
 // it), with Shift (or the 折角 key) the bend is a corner; right-click for
 // more. Delete takes the chosen bend (the line goes straight), the line or
-// the layer (back to 预备, a camera too) away; the trash key takes the chosen line or
+// the layer (off the picture, its chip left plain) away; the trash key takes the chosen line or
 // all the layer's lines. Esc lets go. (The arrow keys stay the player's.)
 //
-//   sources:  [{ id, name, error }] the picture sources (the tracks, the
-//             cameras; a camera's error is what is wrong with it, or "")
-//   cameraIds the cameras taken in; addCamera(id) asks the host (a camera is let
-//             go from 预备, Library)
+//   sources:  [{ id, name, error, empty }] the picture sources (the tracks,
+//             the cameras; a camera's error is what is wrong with it, or "";
+//             `empty`: a track with no video on it yet)
+//   cameraIds the cameras taken in; addCamera(id) and removeCamera(key) ask
+//             the host
 //   textures: the window's SourceTextures
 //   aspect:   the projected picture's width / height
 //   entry:    the entry the picture shows (an audio-only one shows its title)
@@ -53,6 +57,7 @@ ColumnLayout {
     // output monitor's top beside it, so the two line up. NaN: centred.
     property real pictureTop: NaN
     signal addCamera(string id)
+    signal removeCamera(string key)
     // How wide the picture is drawn here at most: the sources' light copies are made this large.
     readonly property real pictureWidth: screen.fitWidth
     // Where the keys under the picture go (the timeline's top line), and
@@ -105,9 +110,8 @@ ColumnLayout {
         if (s)
             return s.name
         if (id.startsWith("image:")) {
-            const g = gallery.find(g => "image:" + g.source === id)
             const url = id.substring(6)
-            return g && g.name ? g.name : decodeURIComponent(url.substring(url.lastIndexOf("/") + 1))
+            return decodeURIComponent(url.substring(url.lastIndexOf("/") + 1))
         }
         return id.startsWith("camera:") ? "相机（未连接）" : "画面 " + (Number(id.substring(6)) + 1)
     }
@@ -139,14 +143,7 @@ ColumnLayout {
     // Every source on the canvas: one newly there goes on the stack at the right.
     readonly property var sourceIds: (sources || []).map(s => s.id)
     onSourceIdsChanged: Qt.callLater(stackSources)
-    Component.onCompleted: {
-        try {
-            gallery = JSON.parse(store.gallery)
-        } catch (e) {
-            gallery = []
-        }
-        Qt.callLater(stackSources)
-    }
+    Component.onCompleted: Qt.callLater(stackSources)
     // Once a run, those already waiting are parked anew (see Switcher.restack)
     // and cameras removed before are taken off.
     property bool restacked: false
@@ -168,10 +165,10 @@ ColumnLayout {
         }
     }
 
-    // The sources off the picture, waiting in 预备 (Library): { source, index }.
+    // The sources off the picture, their chips plain: { source, index }.
     readonly property var waiting: slots.map((s, i) => ({ source: s.source, index: i }))
                                         .filter(o => !Switcher.inPicture(slots[o.index]))
-    // A layer dragged from 预备: its source, and the pointer (composer
+    // A layer dragged from its chip: its source, and the pointer (composer
     // coordinates); dropLayer() lands it where the pointer is on the picture.
     property string layerCarried: ""
     property point layerAt
@@ -185,7 +182,7 @@ ColumnLayout {
             placeAt(i, p.x / screen.width, p.y / screen.height)
     }
     // Layer `i` onto the picture centred at (cx, cy) (picture shares), a
-    // quarter wide in its own shape, chosen and on top: dropped from 预备.
+    // quarter wide in its own shape, chosen and on top: dropped from its chip.
     function placeAt(i, cx, cy) {
         if (i < 0 || i >= slots.length)
             return
@@ -288,21 +285,19 @@ ColumnLayout {
             lineAt = -1
             point = -1
         } else if (slot) {
-            // Off the picture, into 预备 (a camera too: it is let go only from there).
+            // Off the picture, its chip left plain (a camera stays taken in).
             park(selected)
         }
     }
 
-    // —— Stickers: images dropped on the picture, or kept in 画外 ——
-    // The images waiting in 画外, kept between runs: { id, kind: "image" | "text", source, text, name }.
-    property var gallery: []
+    // —— Stickers: images dropped or pasted on the picture ——
     // How tall the next sticker is, as a share of the screen's height (the
     // size the last one was given).
     property real placeSize: 0.3
     // The sticker chosen on the canvas.
     property string chosenSid: ""
     onChosenSidChanged: if (chosenSid) selected = -1
-    // An image from 画外 being dragged, and where the pointer is (composer coordinates).
+    // An image being dragged in, and where the pointer is (composer coordinates).
     property var carrying: null
     property point carryPoint
     readonly property point carryOnScreen: screen.mapFromItem(composer, carryPoint.x, carryPoint.y)
@@ -319,11 +314,7 @@ ColumnLayout {
         return Qt.rect(-screen.x / w, -screen.y / h, box.width / w, box.height / h)
     }
 
-    function setGallery(items) {
-        gallery = items
-        store.gallery = JSON.stringify(items)
-    }
-    // The images among `urls`, as stickers to post or keep.
+    // The images among `urls`, as stickers to post.
     function imagesIn(urls) {
         const added = []
         for (let i = 0; i < urls.length; ++i) {
@@ -335,16 +326,20 @@ ColumnLayout {
         }
         return added
     }
-    function addImages(urls) {
+    // Pictures posted in the middle of the picture, each a little down and
+    // right of the one before.
+    function postImages(urls) {
         const added = imagesIn(urls)
-        if (added.length)
-            setGallery(gallery.concat(added))
-        return added
+        for (let i = 0; i < added.length; ++i)
+            postAt(added[i], 0.5 + i * 0.04, 0.5 + i * 0.04)
+        return added.length
     }
-    function forget(id) {
-        setGallery(gallery.filter(g => g.id !== id))
+    // What is on the clipboard, pasted onto the picture: picture files
+    // copied, or a picture itself (kept in the data folder, Engine).
+    function paste() {
+        return postImages(Engine.pastedImages())
     }
-    // A picture from 预备 as a layer of the picture (not a sticker): it
+    // A picture as a layer of the picture (a sticker's key): it
     // fills the picture, cropped, over every other layer, and is chosen; the
     // effects work on it as on the videos and cameras. Its layer keys do the
     // rest (铺满, 完整显示, mask, …); taken off the picture it is gone from it.
@@ -357,11 +352,6 @@ ColumnLayout {
             return
         chosenSid = ""
         choose(Switcher.addLayer(id, "cover"))
-    }
-    // Whether a picture of 预备 is laid on the picture as a layer.
-    function imageLaid(item) {
-        const id = imageLayerId(item)
-        return !!id && slots.some(s => s.source === id && Switcher.inPicture(s))
     }
     // Posts `item` centred at (px, py) of the picture, at the next size.
     function postAt(item, px, py) {
@@ -379,7 +369,6 @@ ColumnLayout {
     Settings {
         id: store
         category: "desk"
-        property string gallery: "[]"
         property alias size: composer.placeSize
         property alias zoom: composer.zoom
         property alias toolsAt: composer.toolsAt
@@ -407,6 +396,14 @@ ColumnLayout {
         context: Qt.ApplicationShortcut
         enabled: composer.chosenSid === "" && composer.selected >= 0 && !composer.typing
         onActivated: composer.takeAway()
+    }
+    // ⌘V (Ctrl+V elsewhere): a picture copied, onto the picture's middle;
+    // not while words are typed (they take it themselves).
+    Shortcut {
+        sequences: [StandardKey.Paste]
+        context: Qt.ApplicationShortcut
+        enabled: !composer.typing
+        onActivated: composer.paste()
     }
     // Esc lets the chosen sticker or layer go.
     Shortcut {
@@ -470,7 +467,7 @@ ColumnLayout {
             y: fitY + fitHeight * (1 - composer.zoom) / 2
             color: "black"
         }
-        // A layer being dragged in from 预备 (Library), as large as it will
+        // A layer being dragged in from its chip, as large as it will
         // land, while the pointer is over the board.
         Rectangle {
             readonly property point at: box.mapFromItem(composer, composer.layerAt.x, composer.layerAt.y)
@@ -649,6 +646,97 @@ ColumnLayout {
             readonly property real wanted: screen.fitWidth + 12 + cameraKey.implicitWidth + wordsKey.implicitWidth + 8
             width: parent ? parent.width : wanted
             spacing: 8
+            // The picture sources, a chip each: 画面 1 and 画面 2 (画面 1 alone
+            // in 单轨) and the cameras taken in. Filled while on the picture
+            // (a click chooses it there, outlined while chosen); plain while
+            // off it: a click brings it in at the lower right, a drag puts it
+            // where it is let go. A track with no video yet is faint and does
+            // nothing; a camera's chip has a menu (right-click) to let it go.
+            Repeater {
+                model: composer.sources
+                Rectangle {
+                    id: chip
+                    required property var modelData
+                    readonly property string sid: modelData.id
+                    readonly property int index_: composer.slots.findIndex(s => s.source === sid)
+                    readonly property bool camera: sid.startsWith("camera:")
+                    readonly property bool usable: !modelData.empty && index_ >= 0
+                    readonly property bool shown: usable && Switcher.inPicture(composer.slots[index_])
+                    readonly property bool chosen: shown && composer.selected === index_
+                    readonly property color ink: !usable ? Theme.faint : shown ? Theme.text : Theme.body
+                    Layout.maximumWidth: 150
+                    implicitWidth: chipRow.implicitWidth + 18
+                    implicitHeight: Theme.control - 2
+                    radius: height / 2
+                    color: shown ? Theme.inset : chipArea.containsMouse && usable ? Theme.hover : "transparent"
+                    border.width: chosen ? 1.5 : 1
+                    border.color: chosen ? Theme.text : shown ? Theme.faint : Theme.line
+                    opacity: composer.layerCarried === sid ? 0.4 : 1
+                    Behavior on color { ColorAnimation { duration: Theme.quick } }
+                    Row {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        ColorImage {
+                            anchors.verticalCenter: parent.verticalCenter
+                            source: chip.camera ? (chip.modelData.error ? "icons/camera-off.svg" : "icons/camera.svg")
+                                                : (chip.usable ? "icons/film.svg" : "icons/video-off.svg")
+                            sourceSize: Qt.size(13, 13)
+                            color: chip.modelData.error ? Theme.warn : chip.ink
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 100)
+                            text: chip.modelData.name
+                            font.pixelSize: Theme.sizeXs
+                            font.weight: chip.shown ? Font.DemiBold : Font.Normal
+                            color: chip.ink
+                            elide: Text.ElideRight
+                        }
+                    }
+                    MouseArea {
+                        id: chipArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: !chip.usable ? Qt.ArrowCursor : composer.layerCarried ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                        property point from
+                        onPressed: mouse => from = Qt.point(mouse.x, mouse.y)
+                        onPositionChanged: mouse => {
+                            if (!pressed || !chip.usable || !(pressedButtons & Qt.LeftButton))
+                                return
+                            if (!composer.layerCarried && Math.hypot(mouse.x - from.x, mouse.y - from.y) > 6)
+                                composer.layerCarried = chip.sid
+                            if (composer.layerCarried)
+                                composer.layerAt = mapToItem(composer, mouse.x, mouse.y)
+                        }
+                        onReleased: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                if (chip.camera) {
+                                    chipMenu.sid = chip.sid
+                                    chipMenu.popup(chip, mouse.x, mouse.y)
+                                }
+                                return
+                            }
+                            if (!chip.usable)
+                                return
+                            if (composer.layerCarried)
+                                composer.dropLayer()
+                            else
+                                composer.bringIn(chip.sid)
+                        }
+                        onCanceled: composer.layerCarried = ""
+                        ToolTip.visible: containsMouse && !pressed
+                        ToolTip.delay: 600
+                        ToolTip.text: chip.modelData.empty ? chip.modelData.name + " 上还没有视频：从左边的媒体库拖一个上去"
+                                    : (chip.modelData.error ? chip.modelData.error + "\n" : "")
+                                      + (chip.shown ? "在画面中 · 点一下在画板上选中它"
+                                                    : "在画外，观众看不到 · 点一下放进画面右下角，或拖进画面里")
+                                      + (chip.camera ? " · 右键可移除相机" : "")
+                    }
+                }
+            }
             Item { Layout.fillWidth: true }
             // The picture's own sound, one split key in one outline: its larger
             // left part (an icon only) turns it on or off; the small right part
@@ -893,7 +981,7 @@ ColumnLayout {
                             return { mode: "bend", line: k, piece: o.piece }
                     }
                 }
-                // Only what is on the picture: those off it wait in 预备.
+                // Only what is on the picture: those off it wait as chips under it.
                 const order = composer.slots.map((s, i) => i).filter(i => Switcher.inPicture(composer.slots[i]))
                                             .sort((a, b) => (composer.slots[b].z - composer.slots[a].z) || (b - a))
                 for (const i of order) {
@@ -1134,7 +1222,7 @@ ColumnLayout {
                                 anchors.margins: -1.5
                                 color: "transparent"
                                 border.width: 1
-                                border.color: Theme.dark ? "#c3c8d0" : "#55555c"
+                                border.color: Theme.dark ? "#c9d1d9" : "#55555c"
                             }
                             // A camera that cannot show says why, plainly, in its middle.
                             Rectangle {
@@ -1390,6 +1478,11 @@ ColumnLayout {
                     chosen: composer.chosenSid
                     onChoose: sid => composer.chosenSid = sid
                     onResized: size => composer.placeSize = size
+                    // Its picture as a layer instead: the sticker comes down.
+                    onAsLayer: (sid, source) => {
+                        Live.unpost(sid)
+                        composer.layImage({ kind: "image", source: source })
+                    }
                 }
             }
             // The sticker being dragged in, as it will look where it is let go.
@@ -1443,8 +1536,30 @@ ColumnLayout {
                 text: composer.slot && !composer.known(composer.slot.source) ? "从合成中删除" : "移到画外"
                 onTriggered: composer.park(composer.selected)
             }
+            PopAction {
+                enabled: !!composer.slot && composer.slot.source.startsWith("camera:")
+                risky: true
+                text: "移除这个相机（相机随即关掉）"
+                onTriggered: composer.removeCamera(composer.slot.source)
+            }
         }
 
+        // A camera's chip, right-clicked.
+        PopMenu {
+            id: chipMenu
+            property string sid: ""
+            readonly property int index_: composer.slots.findIndex(s => s.source === sid)
+            readonly property bool shown: index_ >= 0 && Switcher.inPicture(composer.slots[index_])
+            PopAction {
+                text: chipMenu.shown ? "移到画外" : "放进画面"
+                onTriggered: chipMenu.shown ? composer.park(chipMenu.index_) : composer.bringIn(chipMenu.sid)
+            }
+            PopAction {
+                risky: true
+                text: "移除这个相机（相机随即关掉）"
+                onTriggered: composer.removeCamera(chipMenu.sid)
+            }
+        }
         PopMenu {
             id: cameraMenu
             implicitWidth: 240
@@ -1607,7 +1722,7 @@ ColumnLayout {
                             { sep: true },
                             { icon: "arrow-up-to-line", tip: "置顶", act: () => Switcher.raiseSlot(composer.selected) },
                             { icon: "arrow-down-to-line", tip: "置底", act: () => Switcher.lowerSlot(composer.selected) },
-                            { icon: "arrow-right-to-line", tip: "移出画面，放回预备（Delete）", act: () => composer.park(composer.selected) }
+                            { icon: "arrow-right-to-line", tip: "移出画面（Delete）", act: () => composer.park(composer.selected) }
                         ]
                         Item {
                             id: key

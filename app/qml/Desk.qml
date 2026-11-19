@@ -30,7 +30,7 @@ Item {
         return ids
     }
     // This window's light copy of a source (a PreviewSurface, or for a
-    // picture from 预备 its own ImageSource), or null.
+    // picture laid from its sticker its own ImageSource), or null.
     function previewItem(id) {
         if (id.startsWith("image:")) {
             for (let i = 0; i < imageBank.count; ++i) {

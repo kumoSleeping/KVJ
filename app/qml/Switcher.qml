@@ -8,7 +8,7 @@ import QtQuick
 //   { slots: [ { source, x, y, w, h, z, fit, mask } ] }
 //
 // `source` a picture source id ("track:0".."track:3", "camera:<id>", or
-// "image:<file URL>", a picture from 预备 laid as a layer), x y w h
+// "image:<file URL>", a picture laid as a layer from its sticker), x y w h
 // the slot in shares of the projected picture (it may lie past its edges, on
 // the stage around it, where the audience does not see it), z the order
 // (higher on top), fit "cover" (fill, cropped) or "contain" (all of it,
@@ -306,7 +306,7 @@ QtObject {
         rest.slots.splice(i, 1)
         updateSlot(i, parking(rest, ratio, aspect))
     }
-    // A layer of `id` (a picture from 预备) filling the picture over every
+    // A layer of `id` (a picture, from its sticker) filling the picture over every
     // other, chosen fit; one there already is brought up and made to fill
     // it. Its index.
     function addLayer(id, fit) {

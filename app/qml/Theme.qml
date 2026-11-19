@@ -2,16 +2,16 @@ pragma Singleton
 import QtCore
 import QtQuick
 
-// KDJ's design tokens (src/design.css): neutral ink on quiet surfaces, dark or
-// light as the operator chooses with the key at the top right (the system's
-// until then). The window is one plain ground (`bg`, the same tone as what
+// KDJ's design tokens (src/design.css): neutral ink on quiet surfaces, dark
+// (GitHub's dark look) unless the operator chooses light with the key at the
+// top right. The window is one plain ground (`bg`, the same tone as what
 // floats over it, `raised`): no boxes of another tone, the keys drawn
 // straight on it, a hairline (`line`) or space keeping regions apart; the
 // controls' own plates (`inset`) are barely off it. Red only for what is about to cut the projected picture.
 QtObject {
     id: theme
 
-    // "dark", "light", or "" to follow the system.
+    // "dark" or "light"; "" (never chosen) is dark.
     property string scheme: ""
     // `--look light|dark` at start shows that look without keeping it (for
     // snapshots).
@@ -20,8 +20,7 @@ QtObject {
         const at = args.indexOf("--look")
         return at >= 0 && at + 1 < args.length ? args[at + 1] : ""
     }
-    readonly property bool systemDark: Qt.styleHints.colorScheme !== Qt.ColorScheme.Light
-    readonly property bool dark: forced ? forced === "dark" : scheme === "dark" || (scheme === "" && systemDark)
+    readonly property bool dark: forced ? forced === "dark" : scheme !== "light"
     function toggle() {
         scheme = dark ? "light" : "dark"
     }
@@ -30,23 +29,25 @@ QtObject {
         property alias scheme: theme.scheme
     }
 
-    readonly property color bg: dark ? "#14171d" : "#ffffff"
-    readonly property color raised: dark ? "#14171d" : "#ffffff"
-    readonly property color inset: dark ? "#1a1e25" : "#f6f6f8"
-    readonly property color text: dark ? "#e4e7ec" : "#1c1c1e"
-    readonly property color body: dark ? "#c3c8d0" : "#3a3a3c"
-    readonly property color muted: dark ? "#8b929c" : "#6e6e73"
-    readonly property color faint: dark ? "#5c636d" : "#a1a1a6"
-    readonly property color line: dark ? "#262b33" : "#e6e6ea"
-    readonly property color hover: dark ? "#20252d" : "#efeff2"
+    // Dark: GitHub's dark default (canvas #0d1117, subtle #161b22, borders
+    // #30363d, fg #e6edf3 / muted #8b949e, its green, red and amber).
+    readonly property color bg: dark ? "#0d1117" : "#ffffff"
+    readonly property color raised: dark ? "#0d1117" : "#ffffff"
+    readonly property color inset: dark ? "#161b22" : "#f6f6f8"
+    readonly property color text: dark ? "#e6edf3" : "#1c1c1e"
+    readonly property color body: dark ? "#c9d1d9" : "#3a3a3c"
+    readonly property color muted: dark ? "#8b949e" : "#6e6e73"
+    readonly property color faint: dark ? "#6e7681" : "#a1a1a6"
+    readonly property color line: dark ? "#30363d" : "#e6e6ea"
+    readonly property color hover: dark ? "#1c2128" : "#efeff2"
     // A chosen row: a touch deeper than hover.
-    readonly property color selected: dark ? "#262c35" : "#e8e8ed"
-    readonly property color warn: "#f59e0b"
+    readonly property color selected: dark ? "#262c36" : "#e8e8ed"
+    readonly property color warn: dark ? "#d29922" : "#f59e0b"
     // Done, ready (a status light, a video analysed ahead).
-    readonly property color ok: "#30a46c"
-    readonly property color danger: "#e5484d"
+    readonly property color ok: dark ? "#3fb950" : "#30a46c"
+    readonly property color danger: dark ? "#f85149" : "#e5484d"
     // Under what floats over the canvas (the Sets drawer, popups).
-    readonly property color shadow: dark ? "#8c000000" : "#24000000"
+    readonly property color shadow: dark ? "#8c010409" : "#24000000"
 
     readonly property int size: 14
     readonly property int sizeSm: 13

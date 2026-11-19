@@ -720,12 +720,12 @@ Item {
                         width: Math.max(2, to - x)
                         height: groove.height
                         radius: 4
-                        color: Theme.dark ? "#2a303a" : "#e9e9ee"
+                        color: Theme.dark ? "#21262d" : "#e9e9ee"
                         clip: true
                         Rectangle {
                             width: Math.max(0, Math.min(parent.width, groove.width * seek.share - parent.x))
                             height: parent.height
-                            color: row.canSeek ? (Theme.dark ? "#6b7380" : "#9a9aa2") : (Theme.dark ? "#3a404a" : "#cfcfd5")
+                            color: row.canSeek ? (Theme.dark ? "#6e7681" : "#9a9aa2") : (Theme.dark ? "#30363d" : "#cfcfd5")
                         }
                     }
                 }
@@ -742,7 +742,7 @@ Item {
                 radius: 5
                 color: Theme.dark ? (held === "move" ? "#38ffffff" : "#22ffffff") : (held === "move" ? "#24000000" : "#14000000")
                 border.width: held === "move" || held === "left" || held === "right" ? 2 : 1.5
-                border.color: held ? Theme.text : (Theme.dark ? "#c3c8d0" : "#55555c")
+                border.color: held ? Theme.text : (Theme.dark ? "#c9d1d9" : "#55555c")
                 Repeater {
                     model: ["left", "right"]
                     Rectangle {

@@ -1,7 +1,7 @@
 import QtQuick
 import KVJ
 
-// A picture from 预备 as a picture source (a layer, `image:<file URL>`): drawn
+// A picture (laid from its sticker) as a picture source (a layer, `image:<file URL>`): drawn
 // fitted inside this item's box, as VideoSurface and CameraSurface draw
 // theirs, for SourceTextures to take (its `sourceSize` gives the shape). Each
 // window that shows it holds its own: the projection, decoded at most `rows`

@@ -84,6 +84,9 @@ qt_add_qml_module(KVJ
         qml/icons/ear.svg
         qml/icons/ellipsis.svg
         qml/icons/camera-off.svg
+        qml/icons/camera.svg
+        qml/icons/chevrons-down-up.svg
+        qml/icons/chevrons-up-down.svg
         qml/icons/film.svg
         qml/icons/video-off.svg
         qml/icons/folder.svg

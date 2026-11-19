@@ -988,7 +988,7 @@ ApplicationWindow {
     // The mixer's sources: the tracks, then the cameras. Names only once
     // there are cameras: the list wakes the camera stack.
     readonly property var sources: {
-        const list = app.trackRows.map(r => ({ id: r.key, name: r.name }))
+        const list = app.trackRows.map(r => ({ id: r.key, name: r.name, empty: app.placedOn(r.track).length === 0 }))
         const cams = app.cameraIds.length ? Cameras.list : []
         const errors = projection.cameraErrors
         for (const id of app.cameraIds) {
@@ -1178,8 +1178,6 @@ ApplicationWindow {
     // Light or dark for what the system draws too (dialogs, menus, the
     // window's keys), where it allows that.
     function applyScheme() {
-        if (Theme.scheme === "")
-            return
         try {
             Qt.styleHints.colorScheme = Theme.dark ? Qt.ColorScheme.Dark : Qt.ColorScheme.Light
         } catch (e) {
@@ -1224,8 +1222,8 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     spacing: Theme.gap
 
-                    // —— At the left: what is ready to go on the picture, over
-                    // the folders on this computer; as wide as the right column ——
+                    // —— At the left: the folders on this computer; as wide as
+                    // the right column ——
                     Library {
                         id: library
                         visible: app.libraryShown
@@ -1254,6 +1252,7 @@ ApplicationWindow {
                         zoomHost: topBar.zoomSlot
                         pictureTop: rightColumn.y + pgmHolder.y - y
                         onAddCamera: id => app.addCamera(id)
+                        onRemoveCamera: key => app.removeCamera(key)
                     }
 
                     // —— At the right: what the audience sees, small, over
@@ -1403,7 +1402,7 @@ ApplicationWindow {
 
     // Files dragged from the left (Library): this stand-in follows the
     // pointer over the window and carries the drag (internal, keys
-    // "kvj-entry") to the track rows, 预备 and the board. It lives here, not
+    // "kvj-entry") to the track rows and the board. It lives here, not
     // in the file's row, which may be made anew while the drag still runs.
     property bool draggingEntries: false
     function entryDragBegin(ids, title, at) {

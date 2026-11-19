@@ -1,11 +1,14 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Controls.impl
 import KVJ
 
 // A posted sticker on the operator's preview, where it is changed live: pressed,
 // it is chosen and follows the pointer; chosen, a frame shows with a point at
 // each corner that sizes it about its centre, a point above that turns it
-// (Shift: in steps of 15°), and on its top right corner a key that takes it down.
+// (Shift: in steps of 15°), on its top right corner a key that takes it down,
+// and, a picture, on its top left one that lays it as a layer instead
+// (asLayer: the effects then work on it).
 Sticker {
     id: frame
 
@@ -18,6 +21,7 @@ Sticker {
     readonly property bool offstage: px < 0 || px > 1 || py < 0 || py > 1
     signal choose(string sid)
     signal resized(real size)
+    signal asLayer(string sid, string source)
 
     readonly property bool isChosen: chosen === model.sid
     readonly property real handle: 9
@@ -165,6 +169,40 @@ Sticker {
         }
     }
 
+    // On the top left corner, upright as the other: a picture as a layer of
+    // the picture, filling it, under the effects.
+    Rectangle {
+        visible: frame.isChosen && frame.model.kind === "image"
+        z: 2
+        x: -width / 2
+        y: -height / 2
+        width: 18
+        height: 18
+        radius: 9
+        color: "#cc000000"
+        border.width: 1
+        border.color: "#b3ffffff"
+        rotation: -frame.angle
+        ColorImage {
+            anchors.centerIn: parent
+            source: "icons/maximize.svg"
+            sourceSize: Qt.size(10, 10)
+            color: "white"
+        }
+        MouseArea {
+            anchors.fill: parent
+            anchors.margins: -3
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            ToolTip.visible: containsMouse
+            ToolTip.delay: 600
+            ToolTip.text: "作为图层铺满画面：受效果影响，可裁切、遮罩、置顶置底"
+            onClicked: {
+                frame.choose("")
+                frame.asLayer(frame.model.sid, frame.model.source)
+            }
+        }
+    }
     // Centred on the top right corner, so it turns with the sticker and stays on
     // it, but kept upright: take it down.
     Rectangle {

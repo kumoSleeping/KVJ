@@ -4,6 +4,7 @@
 #include "Ending.h"
 #include "kvj.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
@@ -11,10 +12,14 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QFile>
+#include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QLockFile>
+#include <QMimeData>
 #include <QJsonDocument>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThreadPool>
 
@@ -173,6 +178,43 @@ QString Engine::defaultDataDir()
 {
     const QString dir = qEnvironmentVariable("KVJ_DATA_DIR");
     return dir.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) : dir;
+}
+
+bool Engine::isFolder(const QUrl &url)
+{
+    return url.isLocalFile() && QFileInfo(url.toLocalFile()).isDir();
+}
+
+QList<QUrl> Engine::pastedImages()
+{
+    QList<QUrl> out;
+    const QMimeData *mime = QGuiApplication::clipboard()->mimeData();
+    if (!mime)
+        return out;
+    static const QRegularExpression picture(QStringLiteral("\\.(png|jpe?g|gif|webp|svg|bmp)$"),
+                                            QRegularExpression::CaseInsensitiveOption);
+    if (mime->hasUrls()) {
+        for (const QUrl &url : mime->urls())
+            if (url.isLocalFile() && picture.match(url.toLocalFile()).hasMatch())
+                out << url;
+        // Files copied that are no pictures: nothing (not their icon).
+        if (!out.isEmpty() || std::any_of(mime->urls().cbegin(), mime->urls().cend(), [](const QUrl &u) { return u.isLocalFile(); }))
+            return out;
+    }
+    if (!mime->hasImage())
+        return out;
+    const QImage image = qvariant_cast<QImage>(mime->imageData());
+    if (image.isNull())
+        return out;
+    QDir dir(defaultDataDir() + QStringLiteral("/pasted"));
+    if (!dir.mkpath(QStringLiteral(".")))
+        return out;
+    const QString path = dir.filePath(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz")) + QStringLiteral(".png"));
+    if (image.save(path, "PNG"))
+        out << QUrl::fromLocalFile(path);
+    else
+        note(QStringLiteral("粘贴的图片没能存下：") + path);
+    return out;
 }
 
 void Engine::note(const QString &line)

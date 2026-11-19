@@ -86,7 +86,7 @@ Window {
         }
         return null
     }
-    // The pictures from 预备 laid on the air or on the board (image:<url>):
+    // The pictures laid (from their stickers) on the air or on the board (image:<url>):
     // those on the board are read ahead, so one put on the air shows at once.
     readonly property var imageIds: programIds.concat(root.wantedIds).filter(id => id.startsWith("image:"))
     SourceTextures {
