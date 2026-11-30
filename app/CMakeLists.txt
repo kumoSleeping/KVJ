@@ -49,13 +49,13 @@ qt_add_qml_module(KVJ
         qml/ImageSource.qml
         qml/StickerFrame.qml
         qml/EdgeGlow.qml
+        qml/CornerMarks.qml
         qml/Desk.qml
         qml/Effects.qml
         qml/Reactions.qml
         qml/Words.qml
         qml/IdList.qml
-        qml/Library.qml
-        qml/LibraryFolder.qml
+        qml/AddPop.qml
         qml/Timeline.qml
         qml/TrackRow.qml
         qml/TrackPiece.qml
@@ -78,7 +78,9 @@ qt_add_qml_module(KVJ
         qml/icons/circle-alert.svg
         qml/icons/link-2.svg
         qml/icons/chevron-down.svg
+        qml/icons/chevron-left.svg
         qml/icons/chevron-right.svg
+        qml/icons/chevron-up.svg
         qml/icons/crosshair.svg
         qml/icons/sliders.svg
         qml/icons/ear.svg
@@ -109,6 +111,7 @@ qt_add_qml_module(KVJ
         qml/icons/play.svg
         qml/icons/play-from.svg
         qml/icons/plus.svg
+        qml/icons/power.svg
         qml/icons/refresh.svg
         qml/icons/send.svg
         qml/icons/square.svg
@@ -182,6 +185,7 @@ qt_add_qml_module(KVJ
         src/Motion.h src/Motion.cpp
         src/Midi.h src/Midi.cpp
         src/FilmStrip.h src/FilmStrip.cpp
+        src/Poster.h src/Poster.cpp
         src/WaveStrip.h src/WaveStrip.cpp
         src/FrameNode.h
         src/AudioFollower.h src/AudioFollower.cpp

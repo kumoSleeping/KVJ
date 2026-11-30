@@ -1,5 +1,6 @@
 #include "Ending.h"
 #include "Engine.h"
+#include "Poster.h"
 #include "TitleBar.h"
 
 #include <QDateTime>
@@ -221,6 +222,8 @@ int main(int argc, char *argv[])
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    // 素材's posters: a frame of each video that has something in it.
+    engine.addImageProvider(QStringLiteral("poster"), new PosterProvider);
     engine.loadFromModule("KVJ", "Main");
     // The player's own top bar in the title bar's row, where the system allows it.
     if (auto *window = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QWindow *>(engine.rootObjects().first())) {

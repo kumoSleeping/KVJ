@@ -3,13 +3,14 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import KVJ
 
-// The reactions as a narrow rail beside the effects', top to bottom, as in
-// Google Meet, the first ten with their key (Q to P) in a corner: the pointer
-// on one plays it, a press sends one (the key bounces), held it sends a
-// stream from along the foot of the screen, and swept up or down the stream
-// changes to the one under the pointer. Swept out of the rail sideways (onto
-// the effects, say) it keeps the last one: it never reaches past its own
-// keys. The ⋯ key at the foot orders them (dragging the keys while it is on).
+// The reactions as a row under the effects', left to right, as in Google
+// Meet, the first ten with their key (Q to P) in a corner: the pointer on one
+// plays it, a press sends one (the key bounces), held it sends a stream from
+// along the foot of the screen, and swept along the row the stream changes
+// to the one under the pointer. Swept off the row (onto the effects, say) it
+// keeps the last one: it never reaches past its own keys. The row scrolls
+// sideways where it does not fit. The ⋯ key at its end orders them (dragging
+// the keys while it is on).
 Item {
     id: rail
 
@@ -17,17 +18,16 @@ Item {
     property bool editing: false
 
     readonly property int count: Live.reactions.length
-    readonly property int gap: 3
-    // One size always, as the effects'; a rail taller than its room scrolls
-    // with the wheel.
-    readonly property int key: 36
+    property int gap: 3
+    // One size always, as the effects'; a row longer than its room scrolls
+    // sideways.
+    property int key: 36
     property real scroll: 0
-    readonly property real maxScroll: Math.max(0, keys.height - view.height)
+    readonly property real maxScroll: Math.max(0, keys.width - view.width)
     onMaxScrollChanged: scroll = Math.min(scroll, maxScroll)
 
-    implicitWidth: 40
-    Layout.preferredWidth: key
-    Layout.fillWidth: false
+    implicitWidth: keys.implicitWidth + 6 + menuKey.implicitWidth + 2 * (18 + 2)
+    implicitHeight: key
 
     Connections {
         target: Live
@@ -40,13 +40,16 @@ Item {
 
     Item {
         id: view
-        width: parent.width
-        height: parent.height - menuKey.height - 8
+        // Between ‹ and ›, ending at a key's edge, never through one.
+        x: backKey.width + 2
+        readonly property real room: parent.width - menuKey.width - 6 - 2 * (backKey.width + 2)
+        width: Math.max(rail.key, Math.floor((room + rail.gap) / (rail.key + rail.gap)) * (rail.key + rail.gap) - rail.gap)
+        height: rail.key
         clip: true
-        Column {
+        Row {
             id: keys
-            y: -rail.scroll
-            width: parent.width
+            x: -rail.scroll
+            height: parent.height
             spacing: rail.gap
             Repeater {
                 id: faces
@@ -66,8 +69,8 @@ Item {
                     Rectangle {
                         id: plate
                         anchors.fill: parent
-                        radius: Theme.radius - 1
-                        color: face.hot && sweep.pressed ? Theme.selected : face.hot ? Theme.hover : Theme.inset
+                        radius: Theme.radius
+                        color: face.hot && sweep.pressed ? Theme.selected : face.hot ? Theme.hover : "transparent"
                         border.width: rail.editing ? 1 : 0
                         border.color: Theme.line
                         Behavior on color { ColorAnimation { duration: 90 } }
@@ -117,9 +120,9 @@ Item {
                     Text {
                         x: 3
                         y: 1
-                        visible: Live.keysOn && face.index < Live.reactionKeys.length && rail.key >= 30
+                        visible: false
                         text: Live.reactionKeys[face.index] || ""
-                        font.pixelSize: 8
+                        font.pixelSize: rail.key < 30 ? 7 : 8
                         color: Theme.muted
                     }
                 }
@@ -128,22 +131,22 @@ Item {
 
         MouseArea {
             id: sweep
-            y: keys.y
-            width: parent.width
-            height: keys.height
+            x: keys.x
+            width: keys.width
+            height: parent.height
             hoverEnabled: true
             preventStealing: true
             cursorShape: rail.editing ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
             // The key under the pointer (-1 between and beyond them); held, the
-            // one at its height while it is over the rail, else the last one.
+            // one under it while it is over the row, else the last one.
             property int held: -1
             readonly property int hot: {
                 const step = rail.key + rail.gap
-                const at = Math.floor(mouseY / step)
-                const over = mouseX >= 0 && mouseX < width
+                const at = Math.floor(mouseX / step)
+                const over = mouseY >= 0 && mouseY < height
                 if (pressed)
                     return over ? Math.max(0, Math.min(rail.count - 1, at)) : held
-                if (!containsMouse || mouseY - at * step > rail.key)
+                if (!containsMouse || mouseX - at * step > rail.key)
                     return -1
                 return at < rail.count ? at : -1
             }
@@ -182,22 +185,62 @@ Item {
             }
             onWheel: wheel => {
                 const dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y / 120 * 36
-                rail.scroll = Math.max(0, Math.min(rail.maxScroll, rail.scroll - dy))
+                const dx = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.angleDelta.x / 120 * 36
+                const d = Math.abs(dx) > Math.abs(dy) ? dx : dy
+                rail.scroll = Math.max(0, Math.min(rail.maxScroll, rail.scroll - d))
             }
         }
+    }
+
+    // ‹ and ›: a page back or on, the keys sliding over; faint at an end.
+    function page(dir) {
+        const step = Math.max(rail.key + rail.gap, view.width + rail.gap)
+        paging.to = Math.max(0, Math.min(rail.maxScroll, rail.scroll + dir * step))
+        paging.restart()
+    }
+    NumberAnimation {
+        id: paging
+        target: rail
+        property: "scroll"
+        duration: 220
+        easing.type: Easing.OutCubic
+    }
+    IconButton {
+        id: backKey
+        x: 0
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: 18
+        implicitHeight: rail.key
+        iconSize: 12
+        iconName: "chevron-left"
+        enabled: rail.scroll > 0.5
+        tip: "上一页"
+        onClicked: rail.page(-1)
+    }
+    IconButton {
+        id: onKey
+        x: view.x + view.width + 2
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: 18
+        implicitHeight: rail.key
+        iconSize: 12
+        iconName: "chevron-right"
+        enabled: rail.scroll < rail.maxScroll - 0.5
+        tip: "下一页"
+        onClicked: rail.page(1)
     }
 
     // ⋯: the order.
     IconButton {
         id: menuKey
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        implicitWidth: rail.key
-        implicitHeight: 24
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: 22
+        implicitHeight: rail.key
         iconName: rail.editing ? "check" : "ellipsis"
         active: rail.editing || reactMenu.visible
         tip: rail.editing ? "完成排序" : "表情：排序"
-        onClicked: rail.editing ? rail.editing = false : reactMenu.popup(menuKey, -reactMenu.implicitWidth - 4, menuKey.height - reactMenu.implicitHeight)
+        onClicked: rail.editing ? rail.editing = false : reactMenu.popup(menuKey, menuKey.width - reactMenu.implicitWidth, -reactMenu.implicitHeight - 4)
     }
     PopMenu {
         id: reactMenu

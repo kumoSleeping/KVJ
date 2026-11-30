@@ -65,14 +65,13 @@ Rectangle {
     property int followTrack: 0
     readonly property int minRowHeight: 136
     readonly property int rowHeight: Math.max(minRowHeight, Math.floor((height - 12 - topLineHeight - 4 + rowGap) / Math.max(1, rows.length) - rowGap))
-    // The library and the effects, out over the picture or not; their keys
-    // are at the line's two ends.
-    property bool libraryOut: false
-    property bool effectsOut: false
-    signal toggleLibrary()
-    signal toggleEffects()
     readonly property int mainRowHeight: rowHeight
     readonly property int rowGap: 6
+    // 素材: its key at the track's end (addKey) asks the host for its panel;
+    // addOut while it is open.
+    property bool addOut: false
+    signal addMedia(Item key)
+    readonly property Item addKey: addSlot
 
     // Where the host puts the board's keys, at the left of the top line
     // (`keysInset` in from the rows' left edge), so they share it with the
@@ -302,51 +301,280 @@ Rectangle {
         anchors.bottomMargin: 6
         spacing: 2
 
-        // —— Everything on one line: the library's key; play and the time
-        // (Enter, or the cursor's preview, plays from the cursor); 声学追踪 (the host's, it takes what width is left); the
-        // speed; the board's keys (the host's: the cameras, the lock,
-        // 撤回 and ✓, the sound, the output, ＋); 循环 or 单次; 渐变; the
-        // effects' key. The keys act on the active row (the one track). ——
+        // —— Everything on one line: 声学追踪 (the host's, it takes what width
+        // is left); play and the time (Enter, or the cursor's preview, plays
+        // from the cursor), towards the middle; the speed; the board's keys (the host's: the cameras, the lock,
+        // 撤回 and ✓, the sound, the output, ＋); 循环 or 单次; 渐变 (播放设置). The keys act on the active row (the one track). ——
         RowLayout {
             id: topLine
             readonly property var row: line.activeItem
             Layout.fillWidth: true
             Layout.preferredHeight: line.topLineHeight
             spacing: 6
-            IconButton {
-                implicitWidth: 30
-                implicitHeight: 28
-                iconName: "panel-left"
-                active: line.libraryOut
-                tip: (line.libraryOut ? "收起媒体库" : "媒体库") + "（" + (Qt.platform.os === "osx" ? "⌘B" : "Ctrl+B") + "）"
-                onClicked: line.toggleLibrary()
+            Item {
+                id: followLine
+                Layout.fillWidth: true
+                // Its three keys and the level, what it hears given up first.
+                Layout.minimumWidth: 200
+                Layout.fillHeight: true
             }
-            Item { implicitWidth: 2 }
-            PlayKey {
-                iconName: !!topLine.row && topLine.row.playing ? "pause" : "play"
-                lit: !!topLine.row && topLine.row.playing
-                enabled: !!topLine.row && topLine.row.canPlay
-                tip: !!topLine.row && topLine.row.playing ? "暂停" : "播放"
-                onClicked: topLine.row.togglePlay()
+            // Play or pause, and beside it in the same outline (as the
+            // sound's key) a small key for 播放设置, in a popover above it.
+            Rectangle {
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: playKey.width + loopMore.width + 1
+                implicitHeight: Theme.control
+                radius: Theme.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.line
+                TextButton {
+                    id: playKey
+                    flat: true
+                    anchors.left: parent.left
+                    height: parent.height
+                    leftInset: 2
+                    rightInset: 1
+                    topInset: 2
+                    bottomInset: 2
+                    display: AbstractButton.IconOnly
+                    icon.width: 16
+                    icon.height: 16
+                    implicitWidth: Theme.control + 6
+                    leftPadding: 0
+                    rightPadding: 0
+                    iconName: !!topLine.row && topLine.row.playing ? "pause" : "play"
+                    enabled: !!topLine.row && topLine.row.canPlay
+                    onClicked: topLine.row.togglePlay()
+                }
+                Rectangle {
+                    x: playKey.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: parent.height - 12
+                    color: Theme.line
+                }
+                TextButton {
+                    id: loopMore
+                    flat: true
+                    anchors.right: parent.right
+                    height: parent.height
+                    leftInset: 1
+                    rightInset: 2
+                    topInset: 2
+                    bottomInset: 2
+                    display: AbstractButton.IconOnly
+                    icon.width: 12
+                    icon.height: 12
+                    implicitWidth: 20
+                    leftPadding: 0
+                    rightPadding: 0
+                    iconName: "chevron-up"
+                    enabled: !!topLine.row
+                    onClicked: playPop.open()
+                    // 播放设置, above the key: what comes after the last entry,
+                    // 渐变 (上屏, [ / ] and every jump, by hand or by acoustic
+                    // tracking, this long; 0 cuts straight) and the window's
+                    // frame rate, as the output's popover sets the projection.
+                    Popup {
+                        id: playPop
+                        y: -height - 6
+                        x: loopMore.width - width
+                        width: 290
+                        padding: 14
+                        margins: 8
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                        readonly property int ms: line.player ? line.player.fadeMs : 400
+                        function setFade(v) {
+                            line.player.fadeMs = Math.max(0, Math.min(5000, Math.round(v / 50) * 50))
+                        }
+                        background: Rectangle {
+                            radius: Theme.radiusLg
+                            color: Theme.raised
+                            border.width: 1
+                            border.color: Theme.line
+                        }
+                        contentItem: ColumnLayout {
+                            spacing: 10
+                            Caption { text: "放完最后一个" }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Repeater {
+                                    model: [{ loop: true, label: "从头循环" }, { loop: false, label: "停在最后一帧" }]
+                                    TextButton {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        text: modelData.label
+                                        primary: !!topLine.row && topLine.row.loop === modelData.loop
+                                        outlined: !primary
+                                        onClicked: if (topLine.row && topLine.row.loop !== modelData.loop) topLine.row.flipLoop()
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+                                Caption {
+                                    Layout.fillWidth: true
+                                    text: "渐变"
+                                }
+                                Text {
+                                    text: playPop.ms > 0 ? (playPop.ms / 1000).toFixed(2) + " 秒" : "直接切"
+                                    font.pixelSize: Theme.sizeXs
+                                    font.features: { "tnum": 1 }
+                                    color: Theme.muted
+                                }
+                            }
+                            Seek {
+                                Layout.fillWidth: true
+                                implicitHeight: 24
+                                from: 0
+                                to: 5000
+                                stepSize: 50
+                                snapMode: Slider.SnapAlways
+                                value: playPop.ms
+                                onMoved: playPop.setFade(value)
+                            }
+                            Caption {
+                                Layout.topMargin: 4
+                                text: "窗口画面帧率"
+                            }
+                            Select {
+                                Layout.fillWidth: true
+                                model: ["原帧率", "低帧率（24 帧）"]
+                                currentIndex: line.player && line.player.lowFrameRate ? 1 : 0
+                                onActivated: i => line.player.lowFrameRate = i === 1
+                            }
+                        }
+                    }
+                }
+            }
+            // Auto Loop, as a DJ's: the middle turns it on (from where the
+            // picture is) or off; ‹ › halve or double how many beats, by the
+            // BPM where it is (the tempo found for the entry); looping, the
+            // start stays and the end moves. Not while following leads.
+            Rectangle {
+                id: loopKey
+                Layout.alignment: Qt.AlignVCenter
+                readonly property var t: line.transport
+                readonly property var steps: [0.25, 0.5, 1, 2, 4, 8, 16, 32]
+                property int step: 4
+                readonly property real beats: steps[step]
+                // The BPM at `at` seconds of the entry playing, 0 unknown.
+                function bpmAt(at) {
+                    const secs = tempoProbe.tempo || []
+                    const here = secs.find(x => x.bpm && at >= x.start && at < x.end)
+                    const any = here || secs.find(x => !!x.bpm)
+                    return any ? any.bpm : 0
+                }
+                readonly property real bpm: t && t.entry ? bpmAt(t.looping ? t.loopIn : t.position) : 0
+                readonly property bool usable: !!t && !!t.entry && bpm > 0 && line.manualSeek
+                readonly property bool on: !!t && t.looping
+                function seconds() {
+                    return beats * 60 / Math.max(1, bpmAt(on ? t.loopIn : t.now()))
+                }
+                function setStep(n) {
+                    step = Math.max(0, Math.min(steps.length - 1, n))
+                    if (on)
+                        t.setLoopLength(seconds())
+                }
+                function toggle() {
+                    if (on)
+                        t.stopLoop()
+                    else if (usable)
+                        t.startLoop(seconds())
+                }
+                onUsableChanged: if (!usable && on) t.stopLoop()
+                implicitWidth: loopRow.implicitWidth
+                implicitHeight: Theme.control
+                radius: Theme.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.line
+                // The entry's tempo, read as the timeline's lane reads it.
+                WaveStrip {
+                    id: tempoProbe
+                    visible: false
+                    width: 0
+                    height: 0
+                    source: loopKey.t && loopKey.t.entry && !loopKey.t.entry.silent ? loopKey.t.entry.path : ""
+                }
+                Row {
+                    id: loopRow
+                    height: parent.height
+                    TextButton {
+                        flat: true
+                        height: loopKey.height
+                        leftInset: 2
+                        rightInset: 0
+                        topInset: 2
+                        bottomInset: 2
+                        display: AbstractButton.IconOnly
+                        icon.width: 11
+                        icon.height: 11
+                        implicitWidth: 20
+                        leftPadding: 0
+                        rightPadding: 0
+                        iconName: "chevron-left"
+                        enabled: loopKey.step > 0
+                        onClicked: loopKey.setStep(loopKey.step - 1)
+                    }
+                    AbstractButton {
+                        id: loopMid
+                        implicitWidth: 34
+                        implicitHeight: loopKey.height
+                        topInset: 2
+                        bottomInset: 2
+                        hoverEnabled: true
+                        enabled: loopKey.usable || loopKey.on
+                        onClicked: loopKey.toggle()
+                        background: Rectangle {
+                            radius: Theme.radius - 2
+                            color: loopKey.on ? Theme.text : loopMid.down ? Theme.selected
+                                 : loopMid.hovered && loopMid.enabled ? Theme.hover : "transparent"
+                            Behavior on color { ColorAnimation { duration: 90 } }
+                        }
+                        contentItem: Text {
+                            text: loopKey.beats >= 1 ? String(loopKey.beats) : "1/" + Math.round(1 / loopKey.beats)
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            font.pixelSize: Theme.sizeSm
+                            font.weight: Font.DemiBold
+                            font.features: { "tnum": 1 }
+                            color: loopKey.on ? Theme.bg : loopMid.enabled ? Theme.text : Theme.faint
+                        }
+                    }
+                    TextButton {
+                        flat: true
+                        height: loopKey.height
+                        leftInset: 0
+                        rightInset: 2
+                        topInset: 2
+                        bottomInset: 2
+                        display: AbstractButton.IconOnly
+                        icon.width: 11
+                        icon.height: 11
+                        implicitWidth: 20
+                        leftPadding: 0
+                        rightPadding: 0
+                        iconName: "chevron-right"
+                        enabled: loopKey.step < loopKey.steps.length - 1
+                        onClicked: loopKey.setStep(loopKey.step + 1)
+                    }
+                }
             }
             Text {
-                Layout.preferredWidth: 104
+                Layout.preferredWidth: 84
                 readonly property var r: topLine.row
-                text: r && r.playClip ? (r.clips.length > 1 ? r.playClip.n + " · " : "")
-                                        + line.clock(r.position, true) + " / " + line.clock(r.playClip.entry.duration, false)
+                text: r && r.playClip ? line.clock(r.position, true) + " / " + line.clock(r.playClip.entry.duration, false)
                       : r && r.clips.length ? "—" : ""
                 font.pixelSize: Theme.sizeXs
                 font.features: { "tnum": 1 }
                 color: r && r.canSeek ? Theme.body : Theme.muted
                 elide: Text.ElideRight
             }
-            Item {
-                id: followLine
-                Layout.fillWidth: true
-                // Its three keys and the level, what it hears given up first.
-                Layout.minimumWidth: 230
-                Layout.fillHeight: true
-            }
+            Item { implicitWidth: 6 }
             // The speed, a reading: dragged sideways or wheeled to change it
             // (a percent a notch), double-clicked back to the entry's own,
             // pressed for its bar.
@@ -429,71 +657,6 @@ Rectangle {
                 Layout.preferredWidth: keys ? keys.implicitWidth : 0
                 implicitHeight: keys ? keys.implicitHeight : 0
             }
-            // What happens after the last entry: an icon.
-            IconButton {
-                implicitWidth: 28
-                implicitHeight: 28
-                iconSize: 14
-                iconName: !!topLine.row && topLine.row.loop ? "refresh" : "arrow-right-to-line"
-                enabled: !!topLine.row
-                tip: !!topLine.row && topLine.row.loop ? "循环播放：放完最后一个素材后从第一个重来（点一下改为单次）"
-                                                      : "单次：放完最后一个素材后停在最后一帧（点一下改为循环播放）"
-                onClicked: topLine.row.flipLoop()
-            }
-            // 渐变, the one dissolve: 上屏, [ and every jump, by hand or by
-            // acoustic tracking, this long; 0 cuts straight. A reading like
-            // the speed: dragged or wheeled (50 ms a notch), double-clicked
-            // to 0, pressed for its bar.
-            ValueKey {
-                id: fadeKey
-                iconName: "blend"
-                enabled: !!line.player
-                readonly property int ms: line.player ? line.player.fadeMs : 400
-                ink: ms > 0 ? Theme.body : Theme.faint
-                text: (ms / 1000).toFixed(2) + " s"
-                tip: "渐变：上屏（空格）、[ / ] 直接上屏，以及手动和声学追踪的跳转都用这个时长；左右拖动或滚轮调，双击归零，点一下出滑块"
-                property real base: 400
-                function set(v) {
-                    line.player.fadeMs = Math.max(0, Math.min(5000, Math.round(v / 50) * 50))
-                }
-                onPressedDown: base = ms
-                onDragged: d => set(base + d * 10)
-                onStepped: n => set(ms + n * 50)
-                onReset: set(0)
-                onTapped: fadePop.open()
-                Popup {
-                    id: fadePop
-                    y: -height - 6
-                    x: fadeKey.width - width
-                    width: 220
-                    padding: 10
-                    margins: 8
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                    background: Rectangle {
-                        radius: Theme.radiusLg
-                        color: Theme.raised
-                        border.width: 1
-                        border.color: Theme.line
-                    }
-                    contentItem: Seek {
-                        implicitHeight: 24
-                        from: 0
-                        to: 5000
-                        stepSize: 50
-                        snapMode: Slider.SnapAlways
-                        value: fadeKey.ms
-                        onMoved: fadeKey.set(value)
-                    }
-                }
-            }
-            IconButton {
-                implicitWidth: 30
-                implicitHeight: 28
-                iconName: "sparkles"
-                active: line.effectsOut
-                tip: line.effectsOut ? "收起效果和表情" : "效果和表情"
-                onClicked: line.toggleEffects()
-            }
         }
 
         // —— The rows, one or two (单轨) ——
@@ -507,7 +670,7 @@ Rectangle {
                 id: rowColumn
                 // Over 声学追踪's line, for the previews that stand over the bar.
                 z: 21
-                width: parent.width
+                width: parent.width - addSlot.width - 6
                 spacing: line.rowGap
                 // By place: the host makes its rows afresh whenever a Set changes.
                 Repeater {
@@ -522,6 +685,31 @@ Rectangle {
                         spec: line.rows[index] || ({})
                         layout: line.layouts[index] || ({ clips: [], total: 0 })
                     }
+                }
+            }
+
+            // 素材, at the track's end: a narrow key as tall as the rows; the
+            // host's panel opens above it.
+            Rectangle {
+                id: addSlot
+                anchors.right: parent.right
+                width: 26
+                height: parent.height
+                radius: Theme.radius
+                color: addArea.pressed ? Theme.selected : addArea.containsMouse || line.addOut ? Theme.hover : Theme.inset
+                Behavior on color { ColorAnimation { duration: 90 } }
+                ColorImage {
+                    anchors.centerIn: parent
+                    source: "icons/plus.svg"
+                    sourceSize: Qt.size(16, 16)
+                    color: addArea.containsMouse || line.addOut ? Theme.text : Theme.muted
+                }
+                MouseArea {
+                    id: addArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: line.addMedia(addSlot)
                 }
             }
 
@@ -551,22 +739,6 @@ Rectangle {
                     line.dragging = false
                 }
             }
-        }
-    }
-
-    // A play key: a rounded plate, ink while `lit`.
-    component PlayKey: IconButton {
-        property bool lit: false
-        Layout.alignment: Qt.AlignVCenter
-        implicitWidth: 32
-        implicitHeight: 26
-        iconSize: 14
-        icon.color: !enabled ? Theme.faint : lit ? Theme.bg : Theme.text
-        background: Rectangle {
-            radius: Theme.radius
-            color: parent.lit ? (parent.hovered ? Theme.body : Theme.text)
-                 : parent.down ? Theme.selected : parent.hovered && parent.enabled ? Theme.hover : Theme.inset
-            Behavior on color { ColorAnimation { duration: 90 } }
         }
     }
 
@@ -656,9 +828,6 @@ Rectangle {
                     vk.stepped(n)
                 }
             }
-            ToolTip.visible: containsMouse && !pressed && vk.tip.length > 0
-            ToolTip.delay: 600
-            ToolTip.text: vk.tip
         }
         // A single press, once it is clear it is not the first of two.
         Timer {

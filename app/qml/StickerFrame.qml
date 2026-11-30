@@ -77,25 +77,18 @@ Sticker {
         }
     }
 
-    // The frame, outside the picture so it never covers it.
-    Rectangle {
+    // Where it is, by its four corners, just outside so they never cover it
+    // (no line all round), as a chosen layer's.
+    CornerMarks {
         visible: frame.isChosen
-        anchors.fill: parent
-        anchors.margins: -2
-        color: "transparent"
-        border.width: 1
-        border.color: "white"
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -1
-            color: "transparent"
-            border.width: 1
-            border.color: "#66000000"
-        }
+        reach: 14
+        weight: 2.5
+        outset: 3
     }
 
-    // Corners: size about the centre, as far as the pointer is from it. The
-    // top right one gives way to the key that takes it down.
+    // Corners: size about the centre, as far as the pointer is from it (held
+    // by the corner marks). The top right one gives way to the key that
+    // takes it down.
     Repeater {
         model: frame.isChosen ? [Qt.point(0, 0), Qt.point(0, 1), Qt.point(1, 1)] : []
         Rectangle {
@@ -105,9 +98,7 @@ Sticker {
             y: modelData.y * frame.height - height / 2
             width: frame.handle
             height: frame.handle
-            color: "white"
-            border.width: 1
-            border.color: "#99000000"
+            color: "transparent"
             MouseArea {
                 id: pull
                 anchors.fill: parent
@@ -205,9 +196,6 @@ Sticker {
             anchors.margins: -3
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            ToolTip.visible: containsMouse
-            ToolTip.delay: 600
-            ToolTip.text: "作为图层铺满画面：受效果影响，可裁切、遮罩、置顶置底"
             onClicked: {
                 frame.choose("")
                 frame.asLayer(frame.model.sid, frame.model.source)
@@ -240,9 +228,6 @@ Sticker {
             anchors.margins: -3
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            ToolTip.visible: containsMouse
-            ToolTip.delay: 600
-            ToolTip.text: "撤下"
             onClicked: {
                 if (frame.isChosen)
                     frame.choose("")

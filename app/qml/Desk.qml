@@ -55,6 +55,8 @@ Item {
         ids: desk.allIds
     }
     property var entry: null
+    // The window's copies at 24 frames a second, not the video's own.
+    property bool lowFps: false
     // The projection window the output keys open and put away.
     property var projection: null
     // The output's quality: frames at most this tall (0 = source) and this many
@@ -149,7 +151,12 @@ Item {
         ImageSource {
             width: desk.bankWidth
             height: desk.bankWidth / Math.max(0.2, desk.aspect)
-            rows: 540
+            // As sharp as the board shows the picture whole on this screen,
+            // in steps (no decoding again at every size).
+            rows: {
+                const need = Math.ceil(height * Math.max(1, Screen.devicePixelRatio))
+                return need <= 720 ? 720 : need <= 1080 ? 1080 : need <= 1440 ? 1440 : 2160
+            }
         }
     }
     Repeater {
@@ -163,7 +170,9 @@ Item {
             height: desk.bankWidth / Math.max(0.2, desk.aspect)
             // Sharp enough for the board, which shows it at most this large.
             rows: 540
-            fps: 24
+            // The video's own frames, up to 60 (the projection's own rate
+            // caps it, its frames are what is copied), or 24 to spare the machine.
+            fps: desk.lowFps ? 24 : source && source.sourceFps > 0 ? Math.min(60, Math.ceil(source.sourceFps - 0.01)) : 30
             source: {
                 desk.projection ? desk.projection.sourceRevision : 0
                 return desk.projection ? desk.projection.sourceItem(key) : null
@@ -180,7 +189,7 @@ Item {
         }
         outputPop.parent = item
         outputPop.x = item.width - outputPop.width
-        outputPop.y = item.height + 6
+        outputPop.y = -outputPop.implicitHeight - 6
         outputPop.open()
     }
     readonly property bool outputOpen: outputPop.visible
@@ -217,11 +226,6 @@ Item {
                     model: ["推荐", "480p", "720p", "1080p", "原始"]
                     currentIndex: 0
                     displayText: currentIndex === 0 ? desk.heightText(desk.recommendedHeight) : currentText
-                    ToolTip.visible: hovered && !popup.visible
-                    ToolTip.delay: 600
-                    ToolTip.text: "推荐：投屏画面 " + desk.outputRows + " 行" + (fullscreen.checked ? "（全屏）" : "（窗口）")
-                                  + (desk.videoSize.height > 0 ? "，视频 " + desk.videoSize.width + "×" + desk.videoSize.height : "")
-                                  + " → " + desk.heightText(desk.recommendedHeight)
                 }
                 Select {
                     id: fpsBox
@@ -229,10 +233,6 @@ Item {
                     model: ["推荐", "24 帧", "30 帧", "60 帧", "原帧率"]
                     currentIndex: 0
                     displayText: currentIndex === 0 ? desk.recommendedFps + " 帧" : currentText
-                    ToolTip.visible: hovered && !popup.visible
-                    ToolTip.delay: 600
-                    ToolTip.text: "推荐：" + (desk.videoFps > 0 ? "视频 " + desk.videoFps.toFixed(2).replace(/\.?0+$/, "") + " 帧，" : "")
-                                  + "每帧都放，最多 60 → " + desk.recommendedFps + " 帧"
                 }
                 Toggle {
                     id: fullscreen
@@ -263,7 +263,7 @@ Item {
         }
         soundPop.parent = item
         soundPop.x = -4
-        soundPop.y = item.height + 4
+        soundPop.y = -soundPop.implicitHeight - 4
         soundPop.open()
     }
     readonly property bool soundOpen: soundPop.visible

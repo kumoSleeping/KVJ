@@ -21,7 +21,4 @@ ToolButton {
         color: control.down ? Theme.selected : control.hovered || control.active ? Theme.hover : "transparent"
         Behavior on color { ColorAnimation { duration: 90 } }
     }
-    ToolTip.visible: hovered && tip.length > 0
-    ToolTip.delay: 600
-    ToolTip.text: tip
 }

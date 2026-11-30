@@ -54,6 +54,18 @@ ColumnLayout {
     property var entry: null
     property var output: null
     property var cameraIds: []
+    // 素材 asked for from ＋ (the host's popover over `key`), and ＋ itself.
+    // The cameras to take in, and 文字, in a menu or a popover above `item`
+    // (素材, AddPop, opens them).
+    function openCameras(item) {
+        cameraMenu.popup(item, 0, -cameraMenu.implicitHeight - 4)
+    }
+    function openWords(item) {
+        wordsPop.parent = item
+        wordsPop.x = 0
+        wordsPop.y = -wordsPop.implicitHeight - 6
+        wordsPop.open()
+    }
     // The margin round the picture on the board (none: the picture meets
     // the window's left and top edges; zoomed out it leaves them and its
     // edges are in reach); the host sizes the board as the picture and this.
@@ -552,6 +564,53 @@ ColumnLayout {
                 }
             }
         }
+        // —— 确认后上屏, changes not on the air yet: a layer on the air that is
+        // taken off here, or moved or sized, stays where it is on the air,
+        // faint; one taken off glows red there (one moved glows red where it
+        // is now, by its own edge) ——
+        Item {
+            id: ghosts
+            x: screen.x
+            y: screen.y
+            width: screen.width
+            height: screen.height
+            visible: !Switcher.follow && list.length > 0
+            readonly property var list: {
+                const aired = Switcher.program && Switcher.program.slots ? Switcher.program.slots : []
+                const here = Switcher.preview && Switcher.preview.slots ? Switcher.preview.slots : []
+                const near = (a, b) => Math.abs(a - b) < 1e-4
+                const out = []
+                for (const p of aired) {
+                    if (!Switcher.inPicture(p))
+                        continue
+                    const n = here.find(o => o.source === p.source)
+                    const gone = !n || !Switcher.inPicture(n)
+                    if (gone || !near(n.x, p.x) || !near(n.y, p.y) || !near(n.w, p.w) || !near(n.h, p.h))
+                        out.push({ slot: p, gone: gone })
+                }
+                return out
+            }
+            Compositor {
+                anchors.fill: parent
+                clip: true
+                opacity: 0.4
+                layout: ({ slots: ghosts.list.map(g => g.slot) })
+                textures: composer.textures
+                operator: true
+            }
+            Repeater {
+                model: ghosts.list.filter(g => g.gone)
+                Item {
+                    required property var modelData
+                    x: modelData.slot.x * ghosts.width
+                    y: modelData.slot.y * ghosts.height
+                    width: modelData.slot.w * ghosts.width
+                    height: modelData.slot.h * ghosts.height
+                    EdgeGlow {}
+                }
+            }
+        }
+
         // —— The view's size: − bar + ——
         // In the title bar's top right corner (zoomHost), beside 关于 and the
         // light / dark key. The bar at its right end is the full size.
@@ -579,9 +638,6 @@ ColumnLayout {
                 to: 1
                 value: composer.zoom
                 onMoved: composer.setZoom(value)
-                ToolTip.visible: hovered && !pressed
-                ToolTip.delay: 600
-                ToolTip.text: "画板大小：缩小后伸出画面的部分也看得到；拉到最右是铺满（双击也是）"
                 TapHandler {
                     onDoubleTapped: composer.setZoom(1)
                 }
@@ -682,7 +738,7 @@ ColumnLayout {
                             if (mouse.button === Qt.RightButton) {
                                 if (chip.camera) {
                                     chipMenu.sid = chip.sid
-                                    chipMenu.popup(chip, mouse.x, mouse.y)
+                                    chipMenu.popup(chip, mouse.x, mouse.y - chipMenu.implicitHeight)
                                 }
                                 return
                             }
@@ -694,13 +750,6 @@ ColumnLayout {
                                 composer.bringIn(chip.sid)
                         }
                         onCanceled: composer.layerCarried = ""
-                        ToolTip.visible: containsMouse && !pressed
-                        ToolTip.delay: 600
-                        ToolTip.text: chip.modelData.empty ? chip.modelData.name + " 上还没有视频：从左边的媒体库拖一个上去"
-                                    : (chip.modelData.error ? chip.modelData.error + "\n" : "")
-                                      + (chip.shown ? "在画面中 · 点一下在画板上选中它"
-                                                    : "在画外，观众看不到 · 点一下放进画面右下角，或拖进画面里")
-                                      + (chip.camera ? " · 右键可移除相机" : "")
                     }
                 }
             }
@@ -741,10 +790,6 @@ ColumnLayout {
                     // Kept in 实时 too (every change is on the air already), so the keys stay put.
                     enabled: !Switcher.follow && Switcher.pending
                     onClicked: Switcher.apply()
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: (Switcher.pending ? "有改动还没上屏。" : "")
-                                  + "上屏：把画板上的画面和贴图给观众（空格）"
                     Rectangle {
                         visible: !Switcher.follow && Switcher.pending
                         x: parent.width - 6
@@ -791,10 +836,6 @@ ColumnLayout {
                     readonly property string playing: !out || !out.soundLive ? ""
                           : "素材原声 · " + Math.round(out.soundVolume * 100) + "%"
                     onClicked: out.soundLive = !out.soundLive
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: out && out.soundLive ? "声音开：" + playing + "（点一下关）"
-                                                       : "声音关（点一下开，音量和输出在右边的小键里选）"
                     Rectangle {
                         visible: !!soundKey.out && soundKey.out.soundError.length > 0
                         x: parent.width - 9
@@ -821,7 +862,7 @@ ColumnLayout {
                     rightInset: 2
                     topInset: 2
                     bottomInset: 2
-                    iconName: "chevron-down"
+                    iconName: "chevron-up"
                     display: AbstractButton.IconOnly
                     icon.width: 12
                     icon.height: 12
@@ -829,9 +870,6 @@ ColumnLayout {
                     leftPadding: 0
                     rightPadding: 0
                     onClicked: soundKey.out.openSound(soundKey)
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: "开声音时播放什么：顶层声音，或画面 1、画面 2（可同时开）、各自音量，输出设备"
                 }
             }
             // The output: where it goes and the key that projects, in a popover;
@@ -848,51 +886,7 @@ ColumnLayout {
                 leftPadding: 0
                 rightPadding: 0
                 onClicked: composer.output.openOutput(outputKey)
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: (out ? "投屏中。" : "") + "投屏：屏幕、清晰度、帧率、全屏，打开或收起投屏"
                 icon.color: out ? Theme.danger : contentColor
-            }
-            // ＋: a camera (onto the picture, at its lower right; listed only
-            // while its menu is open, listing wakes the camera stack) or
-            // words for the audience (danmaku, words in the middle, a text
-            // sticker, in a popover).
-            IconButton {
-                id: plusKey
-                iconName: "plus"
-                active: wordsPop.visible || plusMenu.visible || cameraMenu.visible
-                tip: "加相机画面，或弹幕、居中文字、文字贴图"
-                onClicked: plusMenu.popup(plusKey, 0, -plusMenu.implicitHeight - 4)
-                PopMenu {
-                    id: plusMenu
-                    PopAction {
-                        text: "相机"
-                        onTriggered: Qt.callLater(() => cameraMenu.popup(plusKey, 0, -cameraMenu.implicitHeight - 4))
-                    }
-                    PopAction {
-                        text: "文字"
-                        onTriggered: Qt.callLater(() => wordsPop.open())
-                    }
-                }
-                Popup {
-                    id: wordsPop
-                    y: -height - 6
-                    width: 300
-                    padding: 12
-                    margins: 8
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                    onOpened: words.focusField()
-                    background: Rectangle {
-                        radius: Theme.radiusLg
-                        color: Theme.raised
-                        border.width: 1
-                        border.color: Theme.line
-                    }
-                    contentItem: Words {
-                        id: words
-                        composer: composer
-                    }
-                }
             }
         }
 
@@ -1044,11 +1038,11 @@ ColumnLayout {
                     if (h.mode === "point" || h.mode === "bend") {
                         composer.lineAt = h.line
                         composer.point = h.mode === "point" ? h.point : -1
-                        lineMenu.popup()
+                        lineMenu.popup(hand, mouse.x, mouse.y - lineMenu.implicitHeight)
                     } else if (h.mode === "move" || h.mode === "size") {
                         if (h.mode === "move")
                             composer.choose(h.index)
-                        layerMenu.popup()
+                        layerMenu.popup(hand, mouse.x, mouse.y - layerMenu.implicitHeight)
                     }
                     return
                 }
@@ -1222,22 +1216,14 @@ ColumnLayout {
                             EdgeGlow {
                                 visible: edge.unapplied
                             }
-                            Rectangle {
-                                anchors.fill: parent
-                                color: "transparent"
-                                border.width: edge.chosen ? 1.5 : 1
-                                border.color: edge.chosen ? "#ffffff" : "#40ffffff"
-                            }
-                            // The chosen one's frame also in ink just outside: where
-                            // it reaches past the picture (onto the light ground) its
-                            // edge and handles still read as its own.
-                            Rectangle {
-                                visible: edge.chosen
-                                anchors.fill: parent
-                                anchors.margins: -1.5
-                                color: "transparent"
-                                border.width: 1
-                                border.color: Theme.dark ? "#c9d1d9" : "#55555c"
+                            // Where it is, by its four corners (no line all round):
+                            // the chosen one's bold, the others' faint.
+                            CornerMarks {
+                                reach: edge.chosen ? 16 : 10
+                                weight: edge.chosen ? 2.5 : 1.5
+                                outset: edge.chosen ? 3 : 0
+                                ink: edge.chosen ? "#ffffff" : "#8cffffff"
+                                halo: edge.chosen ? 0.45 : 0.25
                             }
                             // A camera that cannot show says why, plainly, in its middle.
                             Rectangle {
@@ -1291,20 +1277,21 @@ ColumnLayout {
                                     color: "#000000"
                                 }
                             }
-                            // Corners and edge middles size it.
+                            // Its edges' middles size it, a small bar each (its
+                            // corners, by the corner marks).
                             Repeater {
-                                model: edge.chosen ? [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]] : []
+                                model: edge.chosen ? [[0.5, 0], [0, 0.5], [1, 0.5], [0.5, 1]] : []
                                 Rectangle {
                                     required property var modelData
                                     readonly property bool side: modelData[0] === 0.5 || modelData[1] === 0.5
-                                    width: side ? (modelData[0] === 0.5 ? 14 : 5) : 8
-                                    height: side ? (modelData[1] === 0.5 ? 14 : 5) : 8
+                                    width: modelData[0] === 0.5 ? 16 : 4
+                                    height: modelData[1] === 0.5 ? 16 : 4
                                     x: modelData[0] * edge.width - width / 2
                                     y: modelData[1] * edge.height - height / 2
-                                    radius: side ? 2.5 : 2
+                                    radius: 2
                                     color: "#ffffff"
-                                    border.width: 1
-                                    border.color: "#000000"
+                                    border.width: 0.5
+                                    border.color: "#73000000"
                                 }
                             }
                         }
@@ -1449,8 +1436,6 @@ ColumnLayout {
                 color: "#ffd166"
                 border.width: 1
                 border.color: "#000000"
-                ToolTip.visible: bandTip.containsMouse
-                ToolTip.text: "拖动调渐变宽度"
                 MouseArea {
                     id: bandTip
                     anchors.fill: parent
@@ -1487,6 +1472,54 @@ ColumnLayout {
             width: screen.width
             height: screen.height
             z: 6
+            // 确认后上屏: a sticker on the air taken off here, or moved,
+            // sized or turned, stays where it is on the air, faint; one taken
+            // off glows red there.
+            Repeater {
+                model: Live.stickers
+                Item {
+                    id: ghost
+                    required property var model
+                    readonly property int at: {
+                        Live.revision
+                        Live.airRevision
+                        return Live.find(model.sid)
+                    }
+                    readonly property bool gone: at < 0
+                    readonly property bool moved: {
+                        Live.revision
+                        Live.airRevision
+                        if (at < 0)
+                            return false
+                        const b = Live.staged.get(at)
+                        return b.px !== model.px || b.py !== model.py || b.size !== model.size || b.angle !== model.angle
+                    }
+                    anchors.fill: parent
+                    visible: !Switcher.follow && (gone || moved)
+                    Sticker {
+                        id: ghostSticker
+                        opacity: 0.4
+                        area: stickerLayer
+                        lite: true
+                        kind: ghost.model.kind
+                        source: ghost.model.source
+                        text: ghost.model.text
+                        px: ghost.model.px
+                        py: ghost.model.py
+                        size: ghost.model.size
+                        angle: ghost.model.angle
+                    }
+                    Item {
+                        visible: ghost.gone
+                        x: ghostSticker.x
+                        y: ghostSticker.y
+                        width: ghostSticker.width
+                        height: ghostSticker.height
+                        rotation: ghostSticker.rotation
+                        EdgeGlow { reach: 10 }
+                    }
+                }
+            }
             Repeater {
                 model: Live.staged
                 StickerFrame {
@@ -1577,6 +1610,25 @@ ColumnLayout {
                 onTriggered: composer.removeCamera(chipMenu.sid)
             }
         }
+        // 文字: danmaku, words in the middle, a text sticker (openWords).
+        Popup {
+            id: wordsPop
+            width: 300
+            padding: 12
+            margins: 8
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+            onOpened: words.focusField()
+            background: Rectangle {
+                radius: Theme.radiusLg
+                color: Theme.raised
+                border.width: 1
+                border.color: Theme.line
+            }
+            contentItem: Words {
+                id: words
+                composer: composer
+            }
+        }
         PopMenu {
             id: cameraMenu
             implicitWidth: 240
@@ -1636,8 +1688,10 @@ ColumnLayout {
         // The chosen layer's keys, on a plate over the foot of the picture
         // until it is moved by the grip at its left: it stays where it was
         // put (kept as shares of the board, between runs), whatever the
-        // layer or the view's size do; shown while a layer is chosen; its
-        // corner, band and feather on a second line. Presses stay on it.
+        // layer or the view's size do; shown while a layer is chosen: its
+        // keys, its corner, band and feather on a second line, and under
+        // them the effects and the reactions, all coming and going together.
+        // Presses stay on it.
         Item {
             id: tools
             z: 9
@@ -1646,6 +1700,9 @@ ColumnLayout {
                 const p = composer.toolsAt.split(",").map(Number)
                 return p.length === 2 && !isNaN(p[0]) && !isNaN(p[1]) ? p : null
             }
+            // The rows of effects and reactions: as wide as the layer's keys,
+            // no narrower than a few, never past the board.
+            readonly property real rowsWidth: Math.min(box.width - 48, Math.max(layerRow.implicitWidth, 420))
             visible: !!composer.slot
             width: toolColumn.implicitWidth + 12
             height: toolColumn.implicitHeight + 8
@@ -1676,49 +1733,50 @@ ColumnLayout {
                 acceptedButtons: Qt.AllButtons
                 onWheel: wheel => wheel.accepted = true
             }
-            ColumnLayout {
+            RowLayout {
                 id: toolColumn
                 anchors.centerIn: parent
+                spacing: 2
+                // The grip: the plate dragged anywhere on the board;
+                // double-clicked, back over the picture's foot.
+                Item {
+                    implicitWidth: 18
+                    Layout.fillHeight: true
+                    implicitHeight: 26
+                    ColorImage {
+                        anchors.centerIn: parent
+                        source: "icons/grip-vertical.svg"
+                        sourceSize: Qt.size(14, 14)
+                        color: grip.containsMouse || grip.pressed ? Theme.text : Theme.faint
+                    }
+                    MouseArea {
+                        id: grip
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        property point offset
+                        onPressed: mouse => {
+                            const p = mapToItem(box, mouse.x, mouse.y)
+                            offset = Qt.point(p.x - (tools.x + tools.width / 2), p.y - (tools.y + tools.height / 2))
+                        }
+                        onPositionChanged: mouse => {
+                            if (!pressed)
+                                return
+                            const p = mapToItem(box, mouse.x, mouse.y)
+                            const cx = Math.max(tools.width / 2 + 4, Math.min(box.width - tools.width / 2 - 4, p.x - offset.x))
+                            const cy = Math.max(tools.height / 2 + 4, Math.min(box.height - tools.height / 2 - 4, p.y - offset.y))
+                            composer.toolsAt = (cx / Math.max(1, box.width)).toFixed(4) + "," + (cy / Math.max(1, box.height)).toFixed(4)
+                        }
+                        onDoubleClicked: composer.toolsAt = ""
+                    }
+                }
+            ColumnLayout {
                 spacing: 4
                 // —— The keys for the chosen layer ——
                 RowLayout {
+                    id: layerRow
                     spacing: 2
-                    // The grip: the plate dragged anywhere on the board;
-                    // double-clicked, back over the picture's foot.
-                    Item {
-                        implicitWidth: 18
-                        implicitHeight: 26
-                        ColorImage {
-                            anchors.centerIn: parent
-                            source: "icons/grip-vertical.svg"
-                            sourceSize: Qt.size(14, 14)
-                            color: grip.containsMouse || grip.pressed ? Theme.text : Theme.faint
-                        }
-                        MouseArea {
-                            id: grip
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            preventStealing: true
-                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            property point offset
-                            onPressed: mouse => {
-                                const p = mapToItem(box, mouse.x, mouse.y)
-                                offset = Qt.point(p.x - (tools.x + tools.width / 2), p.y - (tools.y + tools.height / 2))
-                            }
-                            onPositionChanged: mouse => {
-                                if (!pressed)
-                                    return
-                                const p = mapToItem(box, mouse.x, mouse.y)
-                                const cx = Math.max(tools.width / 2 + 4, Math.min(box.width - tools.width / 2 - 4, p.x - offset.x))
-                                const cy = Math.max(tools.height / 2 + 4, Math.min(box.height - tools.height / 2 - 4, p.y - offset.y))
-                                composer.toolsAt = (cx / Math.max(1, box.width)).toFixed(4) + "," + (cy / Math.max(1, box.height)).toFixed(4)
-                            }
-                            onDoubleClicked: composer.toolsAt = ""
-                            ToolTip.visible: containsMouse && !pressed
-                            ToolTip.delay: 600
-                            ToolTip.text: "拖动可放到画板上任意位置（记住位置）· 双击回到画面底部"
-                        }
-                    }
                     // Small keys, a word each in its tip.
                     Repeater {
                         model: [
@@ -1802,6 +1860,22 @@ ColumnLayout {
                         onMoved: Switcher.setMask(composer.selected, { feather: value })
                     }
                 }
+                // —— The effects (on the whole picture, whatever is chosen),
+                // two rows, then the reactions, a row: keys the size of the
+                // layer's, as wide as those, scrolled sideways past that ——
+                Effects {
+                    key: 26
+                    gap: 2
+                    Layout.preferredWidth: Math.min(implicitWidth, tools.rowsWidth)
+                    Layout.preferredHeight: implicitHeight
+                }
+                Reactions {
+                    key: 26
+                    gap: 2
+                    Layout.preferredWidth: Math.min(implicitWidth, tools.rowsWidth)
+                    Layout.preferredHeight: implicitHeight
+                }
+            }
             }
         }
     }

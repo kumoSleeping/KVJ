@@ -4,15 +4,17 @@ import QtQuick.Layouts
 import QtQuick.Window
 import KVJ
 
-// The effects as a rail of two columns at the window's right edge: each a
-// small key with a drawing of what it does (no name; the name is in its tip),
-// its strength ink filling it from the left. The first eight rows are the
-// nanoKONTROL2's strips, the left key its knob and the right its fader (the
-// keys show 1–8 and ⇧1–⇧8, the number keys that switch them); the rest of the
-// effects follow below (Live.layout). A press turns an effect on at the
-// strength it looks best at, or off, and dragged on up
-// or down its column switches the others it passes the same way; dragged
-// sideways (or the wheel) it sets the strength. The ⋯ key at the foot holds
+// The effects as a row on the board, under the chosen layer's keys (they
+// work on the whole picture, every layer of it): each a small key with a
+// drawing of what it does (no name; the name is in its tip), its strength
+// ink filling it from the left. The first sixteen are the nanoKONTROL2's
+// strips, a knob then a fader each (the keys show ⇧1, 1, ⇧2, 2…, the number
+// keys that switch them); the rest of the effects follow a little apart
+// (Live.layout), the row scrolled sideways (a sideways wheel or swipe) where
+// it does not fit. A press turns an effect on at the strength it looks best
+// at, or off, and dragged on along the row switches the others it passes the
+// same way; dragged up or down (or the wheel) it sets the strength. The ⋯
+// key at the end holds
 // 全关, 调整顺序 (drag a key onto another, or press one and then the other:
 // the two change places), the kept strengths and the controller. A knob or fader not yet level with its
 // effect shows where it stands as an amber tick at the key's foot.
@@ -32,64 +34,59 @@ Item {
     // This computer draws in software: no effects show.
     readonly property bool software: GraphicsInfo.api === GraphicsInfo.Software
 
-    readonly property int gap: 3
-    // The room between the controller's rows and the rest.
-    readonly property int apart: 10
-    // One size always; a rail taller than its room scrolls with the wheel.
-    readonly property int key: 36
+    property int gap: 3
+    // The room between the controller's and the rest.
+    readonly property int apart: 8
+    // One size always; a row longer than its room scrolls sideways.
+    property int key: 36
     property real scroll: 0
-    readonly property real maxScroll: Math.max(0, keys.height - view.height)
+    readonly property real maxScroll: Math.max(0, keys.width - view.width)
     readonly property bool scrolls: maxScroll > 0
     onMaxScrollChanged: scroll = Math.min(scroll, maxScroll)
     function scrollBy(dy) {
         scroll = Math.max(0, Math.min(maxScroll, scroll - dy))
     }
 
-    implicitWidth: key * 2 + gap
-    Layout.preferredWidth: key * 2 + gap
-    Layout.fillWidth: false
+    implicitWidth: placeX(Live.layout.length - 1) + key + 6 + menuKey.implicitWidth + 2 * (18 + 2)
+    implicitHeight: key
 
     function nameOf(k) {
         const i = Live.kind(k)
         return i >= 0 ? Live.effects[i].name : ""
     }
-    // Where place p's key sits in the column of keys.
-    function placeY(p) {
-        const row = Math.floor(p / 2)
-        return row < 8 ? row * (key + gap) : 8 * (key + gap) - gap + apart + (row - 8) * (key + gap)
+    // Where place p's key sits along the row.
+    function placeX(p) {
+        return p < Live.places ? p * (key + gap) : Live.places * (key + gap) - gap + apart + (p - Live.places) * (key + gap)
     }
-    // The place under y in column `col` (0 left, 1 right), within p's part.
-    function placeAt(y, col, p) {
-        const rows = Math.ceil(Live.layout.length / 2)
+    // The place under x, within p's part (the controller's or the rest).
+    function placeAt(x, p) {
         const lower = p >= Live.places
-        const top = lower ? placeY(Live.places) : 0
-        const first = lower ? 8 : 0
-        const last = lower ? rows - 1 : 7
-        const row = Math.max(first, Math.min(last, first + Math.floor((y - top) / (key + gap))))
-        return Math.min(Live.layout.length - 1, row * 2 + col)
+        const first = lower ? Live.places : 0
+        const last = lower ? Live.layout.length - 1 : Live.places - 1
+        const left = placeX(first)
+        return Math.max(first, Math.min(last, first + Math.floor((x - left) / (key + gap))))
     }
-
-    // The place under a point of the keys, either column, either part.
+    // The place under x, either part.
     function placeUnder(x, y) {
-        const rows = Math.ceil(Live.layout.length / 2)
-        const col = x < key + gap / 2 ? 0 : 1
-        const lowerTop = placeY(Live.places)
-        const row = y < lowerTop - apart / 2 ? Math.floor(y / (key + gap))
-                  : 8 + Math.floor((y - lowerTop) / (key + gap))
-        const r = Math.max(0, Math.min(rows - 1, row))
-        return Math.min(Live.layout.length - 1, r * 2 + col)
+        const lowerLeft = placeX(Live.places)
+        const at = x < lowerLeft - apart / 2 ? Math.floor(x / (key + gap))
+                 : Live.places + Math.floor((x - lowerLeft) / (key + gap))
+        return Math.max(0, Math.min(Live.layout.length - 1, at))
     }
 
     Item {
         id: view
-        width: parent.width
-        height: parent.height - menuKey.height - 8
+        // Between ‹ and ›, ending at a key's edge, never through one.
+        x: backKey.width + 2
+        readonly property real room: parent.width - menuKey.width - 6 - 2 * (backKey.width + 2)
+        width: Math.max(rail.key, Math.floor((room + rail.gap) / (rail.key + rail.gap)) * (rail.key + rail.gap) - rail.gap)
+        height: rail.key
         clip: true
         Item {
             id: keys
-            y: -rail.scroll
-            width: parent.width
-            height: rail.placeY(Live.layout.length - 1) + rail.key
+            x: -rail.scroll
+            width: rail.placeX(Live.layout.length - 1) + rail.key
+            height: parent.height
             Repeater {
                 model: Live.layout
                 FxKey {}
@@ -112,13 +109,13 @@ Item {
         readonly property real level: Live.level[key] || 0
         readonly property bool on: level > 0
         readonly property bool focused: Live.focused === key
-        x: col * (rail.key + rail.gap)
-        y: rail.placeY(index)
+        x: rail.placeX(index)
         width: rail.key
         height: rail.key
-        radius: Theme.radius - 1
-        color: hot.pressed && !on ? Theme.selected : hot.containsMouse ? Theme.hover : Theme.inset
-        border.width: rail.editing || on ? 1 : 0
+        // As the board's other keys: bare till the pointer is on it.
+        radius: Theme.radius
+        color: hot.pressed && !on ? Theme.selected : hot.containsMouse ? Theme.hover : "transparent"
+        border.width: rail.editing ? 1 : 0
         border.color: rail.picked === index || rail.target === index ? Theme.warn : on ? Theme.text : Theme.line
         // Dragged in 调整顺序, it follows the pointer above the others.
         z: hot.moving ? 2 : 0
@@ -130,7 +127,7 @@ Item {
             anchors.centerIn: parent
             size: Math.round(rail.key * 0.62)
             kind: fx.key
-            ink: hot.containsMouse || fx.on ? Theme.text : Theme.body
+            ink: hot.containsMouse || fx.on ? Theme.text : Theme.muted
         }
         // The strength: ink filling it from the left, the drawing turned
         // light where the ink is.
@@ -152,13 +149,13 @@ Item {
                 }
             }
         }
-        // Its number key: 1–8 on the right, ⇧1–⇧8 on the left.
+        // Its number key (⇧1–⇧8 the knobs', 1–8 the faders') is in its tip.
         Text {
+            visible: false
             x: 3
             y: 1
-            visible: Live.keysOn && fx.placed
             text: (fx.col ? "" : "⇧") + (fx.row + 1)
-            font.pixelSize: 8
+            font.pixelSize: rail.key < 30 ? 7 : 8
             font.features: { "tnum": 1 }
             font.weight: fx.focused ? Font.Bold : Font.Normal
             color: fx.level > 0.15 ? Theme.faint : Theme.muted
@@ -195,18 +192,18 @@ Item {
         }
 
         // Pressed, it switches (on at its best strength, or off); dragged on
-        // up or down its column over the others, it switches them the same
-        // way, and dragged back, those it leaves go
-        // back to how they were, the pressed one too once the drag has left
-        // it and returns. Dragged sideways instead, it sets the strength: the
-        // whole range over 150 px, finer with Shift.
+        // along its row over the others, it switches them the same way, and
+        // dragged back, those it leaves go back to how they were, the pressed
+        // one too once the drag has left it and returns. Dragged up or down
+        // instead, it sets the strength (up more): the whole range over
+        // 150 px, finer with Shift.
         MouseArea {
             id: hot
             anchors.fill: parent
             hoverEnabled: true
             preventStealing: true
             cursorShape: rail.editing ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
-                       : mode === "tune" ? Qt.SizeHorCursor : Qt.PointingHandCursor
+                       : mode === "tune" ? Qt.SizeVerCursor : Qt.PointingHandCursor
             property bool turning: false
             property bool swept: false
             property var before: ({})
@@ -246,19 +243,19 @@ Item {
                     return
                 }
                 const p = mapToItem(keys, mouse.x, mouse.y)
-                const to = rail.placeAt(p.y, fx.col, fx.index)
+                const to = rail.placeAt(p.x, fx.index)
                 const dx = p.x - from.x, dy = p.y - from.y
-                if (mode === "" && Math.abs(dx) > 5 && Math.abs(dx) > Math.abs(dy)) {
+                if (mode === "" && Math.abs(dy) > 5 && Math.abs(dy) > Math.abs(dx)) {
                     mode = "tune"
                     // Not a switch after all: back as it was.
                     Live.setLevel(fx.key, fromLevel)
-                } else if (mode === "" && Math.abs(dy) > 5) {
+                } else if (mode === "" && Math.abs(dx) > 5) {
                     mode = "sweep"
                 }
                 if (mode === "tune") {
                     const range = (mouse.modifiers & Qt.ShiftModifier) ? 600 : 150
                     Live.focused = fx.key
-                    Live.setLevel(fx.key, Math.max(0, Math.min(1, fromLevel + dx / range)))
+                    Live.setLevel(fx.key, Math.max(0, Math.min(1, fromLevel - dy / range)))
                 } else if (mode === "sweep") {
                     if (to !== fx.index)
                         swept = true
@@ -266,7 +263,7 @@ Item {
                     const lo = Math.min(fx.index, to)
                     const hi = Math.max(fx.index, to)
                     const lower = fx.index >= Live.places
-                    for (let i = fx.col; i < Live.layout.length; i += 2) {
+                    for (let i = 0; i < Live.layout.length; ++i) {
                         if ((i >= Live.places) !== lower)
                             continue
                         const k = Live.layout[i]
@@ -299,29 +296,22 @@ Item {
                 rail.target = -1
             }
             // A second quick press is a second switch, never a double-click.
-            // The wheel up and down scrolls a rail that does not fit;
-            // otherwise (and sideways) it sets the strength.
+            // The wheel sideways scrolls rows that do not fit; up and down
+            // it sets the strength.
             onWheel: wheel => {
                 const dy = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y : wheel.angleDelta.y / 120 * 36
                 const dx = wheel.pixelDelta.x !== 0 ? wheel.pixelDelta.x : wheel.angleDelta.x / 120 * 36
-                if (rail.scrolls && Math.abs(dy) >= Math.abs(dx)) {
-                    rail.scrollBy(dy)
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    if (rail.scrolls)
+                        rail.scrollBy(dx)
                     return
                 }
                 if (rail.editing)
                     return
-                const step = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
-                           ? (wheel.pixelDelta.y - wheel.pixelDelta.x) / 400 : wheel.angleDelta.y / 120 * 0.02
+                const step = wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y / 400 : wheel.angleDelta.y / 120 * 0.02
                 Live.focused = fx.key
                 Live.setLevel(fx.key, Math.max(0, Math.min(1, fx.level + step)))
             }
-            ToolTip.visible: (containsMouse && mode !== "sweep" && !moving) || mode === "tune"
-            ToolTip.delay: mode === "tune" ? 0 : 500
-            ToolTip.text: rail.editing ? fx.name + (rail.picked < 0 ? " · 拖到另一个上，或按下再按另一个，两者换位" : " · 和选中的换位")
-                        : fx.name + " · " + (fx.rate ? Live.stepName(fx.key) : fx.on ? Math.round(fx.level * 100) + "%" : "关")
-                          + (fx.placed ? " · " + (fx.col ? "推子 " : "旋钮 ") + (fx.row + 1) : "")
-                          + (fx.hardware >= 0 && Math.abs(fx.hardware - fx.level) > 0.03
-                             ? " · " + (fx.col ? "推子" : "旋钮") + "在 " + Math.round(fx.hardware * 100) + "%，推动时逐渐对齐" : "")
         }
     }
 
@@ -350,8 +340,8 @@ Item {
         opacity: 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
         z: 100
-        x: -width - 6
-        y: Math.max(0, Math.min(rail.height - height, rail.placeY(place) - rail.scroll + (rail.key - height) / 2))
+        x: Math.max(0, Math.min(rail.width - width, view.x + rail.placeX(place) - rail.scroll + (rail.key - width) / 2))
+        y: -height - 6
         width: hintText.implicitWidth + 16
         height: hintText.implicitHeight + 10
         radius: Theme.radius
@@ -378,19 +368,57 @@ Item {
         }
     }
 
+    // ‹ and ›: a page back or on, the keys sliding over; faint at an end.
+    function page(dir) {
+        const step = Math.max(rail.key + rail.gap, view.width + rail.gap)
+        paging.to = Math.max(0, Math.min(rail.maxScroll, rail.scroll + dir * step))
+        paging.restart()
+    }
+    NumberAnimation {
+        id: paging
+        target: rail
+        property: "scroll"
+        duration: 220
+        easing.type: Easing.OutCubic
+    }
+    IconButton {
+        id: backKey
+        x: 0
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: 18
+        implicitHeight: rail.key
+        iconSize: 12
+        iconName: "chevron-left"
+        enabled: rail.scroll > 0.5
+        tip: "上一页"
+        onClicked: rail.page(-1)
+    }
+    IconButton {
+        id: onKey
+        x: view.x + view.width + 2
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: 18
+        implicitHeight: rail.key
+        iconSize: 12
+        iconName: "chevron-right"
+        enabled: rail.scroll < rail.maxScroll - 0.5
+        tip: "下一页"
+        onClicked: rail.page(1)
+    }
+
     // ⋯: 全关, 调整顺序, the kept strengths, the controller.
     IconButton {
         id: menuKey
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        implicitWidth: rail.key
-        implicitHeight: 24
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: 22
+        implicitHeight: rail.key
         iconName: rail.editing ? "check" : "ellipsis"
         active: rail.editing || fxMenu.visible
         tip: rail.editing ? "完成调整顺序" : rail.software ? "这台电脑以软件方式绘制，效果不会出现"
            : Midi.dawMode ? "nanoKONTROL2 在 DAW 模式：拔下，按住 SET MARKER 和 CYCLE 再插上，换成 CC 模式"
            : "效果：全关、调整顺序、强度、控制器"
-        onClicked: rail.editing ? rail.editing = false : fxMenu.popup(menuKey, -fxMenu.implicitWidth - 4, menuKey.height - fxMenu.implicitHeight)
+        onClicked: rail.editing ? rail.editing = false : fxMenu.popup(menuKey, menuKey.width - fxMenu.implicitWidth, -fxMenu.implicitHeight - 4)
         // This computer draws in software (no effects show), or the
         // controller is not in CC mode.
         Rectangle {

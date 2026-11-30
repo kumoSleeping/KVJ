@@ -20,7 +20,7 @@ ComboBox {
     indicator: ColorImage {
         x: control.width - width - 8
         y: (control.height - height) / 2
-        source: "icons/chevron-down.svg"
+        source: "icons/chevron-up.svg"
         sourceSize: Qt.size(14, 14)
         color: control.enabled ? Theme.muted : Theme.faint
     }
@@ -56,7 +56,8 @@ ComboBox {
         }
     }
     popup: Popup {
-        y: control.height + 4
+        // Up, as every popover here.
+        y: -height - 4
         width: Math.max(control.width, 220)
         implicitHeight: Math.min(contentItem.implicitHeight + 8, 320)
         padding: 5

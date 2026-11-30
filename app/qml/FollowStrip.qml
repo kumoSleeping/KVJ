@@ -97,7 +97,7 @@ Item {
         // the music is shows over the timeline, the picture stays the
         // player's); following (the picture goes with the music).
         Modes {
-            Layout.preferredWidth: 186
+            Layout.preferredWidth: 160
             Layout.alignment: Qt.AlignVCenter
             mode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
             canStart: root.canStart
@@ -147,12 +147,6 @@ Item {
                 cursorShape: status.warn ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: if (Engine.error.length > 0) Engine.clearError()
             }
-            ToolTip.visible: statusArea.containsMouse && status.text.length > 0
-            ToolTip.delay: 600
-            ToolTip.text: Engine.error.length > 0 ? Engine.error + "\n（点一下清除）"
-                          : root.match ? (root.app.followPaused ? "只监听" : "跟随中") + " · " + root.match.entry.title + " · "
-                                         + root.app.clock(root.match.position, true)
-                          : status.text
         }
         Text {
             visible: !!root.match
@@ -234,9 +228,6 @@ Item {
                     font.pixelSize: Theme.sizeXs
                     enabled: !root.running
                     model: root.inputs.map(o => o.label)
-                    ToolTip.visible: hovered && !down
-                    ToolTip.delay: 600
-                    ToolTip.text: root.running ? "正在听：先关闭才能换输入" : "声音输入" + (root.input ? "：" + root.input.label : "") + "\n多于两个声道的设备，每对声道单列一项"
                 }
                 Chip {
                     text: "现场"
@@ -456,9 +447,6 @@ Item {
                     offsetKey.owner.setOffset(offsetKey.owner.offsetMs + steps * 10)
                 }
             }
-            ToolTip.visible: containsMouse && !pressed
-            ToolTip.delay: 600
-            ToolTip.text: "画面偏移：跟随的画面比音乐早（−）或晚（+）多少\n左右拖动或滚轮调，每格 10 ms；双击归零"
         }
     }
 
@@ -471,7 +459,8 @@ Item {
         property bool canStart: false
         signal chosen(int mode)
         readonly property var keys: [
-            { label: "关闭", icon: "x" },
+            // 关闭: its sign alone, narrow.
+            { label: "", icon: "power", tip: "关闭：不监听也不跟随" },
             { label: "监听", icon: "ear" },
             { label: "跟随", icon: "music" }
         ]
@@ -489,9 +478,9 @@ Item {
                     required property var modelData
                     required property int index
                     readonly property bool on: modes.mode === index
-                    Layout.fillWidth: true
+                    Layout.fillWidth: modelData.label !== ""
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 1
+                    Layout.preferredWidth: modelData.label !== "" ? 1 : 30
                     hoverEnabled: true
                     enabled: on || index === 0 || modes.mode > 0 || modes.canStart
                     onClicked: if (!on) modes.chosen(index)
@@ -515,6 +504,7 @@ Item {
                             }
                             Text {
                                 id: label
+                                visible: text !== ""
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: modeKey.modelData.label
                                 font.pixelSize: Theme.sizeXs
@@ -554,8 +544,5 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
-        ToolTip.visible: hovered && tip.length > 0
-        ToolTip.delay: 600
-        ToolTip.text: tip
     }
 }

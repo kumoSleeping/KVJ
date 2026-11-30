@@ -43,12 +43,14 @@ QtObject {
     }
     function load(next, at, play) {
         unbend()
+        looping = false
         entry = next
         anchor(at || 0)
         playing = play && !!next
     }
     function seek(at) {
         unbend()
+        looping = false
         anchor(at)
     }
     function setPlaying(on) {
@@ -101,6 +103,41 @@ QtObject {
     property Timer bendTimer: Timer {
         onTriggered: transport.bendTo(0)
     }
+    // Auto Loop, as a DJ's: from where the picture is when it starts, so many
+    // media seconds over and over, until it is let go (then it plays on
+    // from there) or the player seeks or loads elsewhere. Its length may
+    // change while it loops: the start stays. Each turn back is a cut.
+    property bool looping: false
+    property real loopIn: 0
+    property real loopLength: 0
+    function startLoop(seconds) {
+        if (!entry || !(seconds > 0))
+            return
+        loopIn = now()
+        loopLength = Math.min(seconds, Math.max(0.05, duration - loopIn))
+        looping = true
+    }
+    function setLoopLength(seconds) {
+        if (seconds > 0)
+            loopLength = Math.min(seconds, Math.max(0.05, duration - loopIn))
+    }
+    function stopLoop() {
+        looping = false
+    }
+    property Timer loopTimer: Timer {
+        interval: 8
+        repeat: true
+        running: transport.looping && transport.playing
+        onTriggered: {
+            const t = transport.now()
+            const out = transport.loopIn + transport.loopLength
+            if (t >= out) {
+                transport.cut()
+                transport.anchor(transport.loopIn + (t - out) % transport.loopLength)
+            }
+        }
+    }
+
     // Going on by itself at an entry's end (the next one, or the first again
     // when looping) is a cut, never a dissolve: many videos are made to loop,
     // their last frame leading straight into their first. The picture reads

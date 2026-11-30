@@ -228,9 +228,6 @@ Popup {
                 text: "自动检测更新"
                 checked: about.autoCheck
                 onToggled: about.autoCheck = checked
-                ToolTip.visible: hovered
-                ToolTip.delay: 500
-                ToolTip.text: "启动时检查一次，之后每 30 分钟静默检查 GitHub；关掉后只保留手动检查。只有点了「下载并更新」才会下载"
             }
         }
 
@@ -267,9 +264,6 @@ Popup {
                 text: "详细日志"
                 checked: about.detailLog
                 onToggled: about.detailLog = checked
-                ToolTip.visible: hovered
-                ToolTip.delay: 500
-                ToolTip.text: "记下声学追踪每一轮的得分和耗时，以及画面跟时钟差多少，写进日志文件夹里的 detail-日期.log。一直开着，直到关掉"
             }
         }
     }

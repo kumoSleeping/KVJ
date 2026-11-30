@@ -413,7 +413,7 @@ Item {
             }
         }
         function openMenu(item, x, y) {
-            trackMenu.popup(item, x, y)
+            trackMenu.popup(item, x, y - trackMenu.implicitHeight)
         }
     }
 
@@ -469,9 +469,6 @@ Item {
                         else
                             row.view.pickSource(row.key)
                     }
-                    ToolTip.visible: containsMouse
-                    ToolTip.delay: 700
-                    ToolTip.text: row.name + (row.onAir ? "（观众正看到）" : "") + " · 点一下在画板上选中 · 右键：清空轨道"
                 }
             }
             Item { Layout.preferredWidth: 6 }
@@ -550,9 +547,6 @@ Item {
                 text: "复原"
                 enabled: row.canTempo && Math.abs(row.setting - 1) > 1e-6
                 onClicked: row.resetSpeed()
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: "回到素材原速（也可双击速度）"
             }
             // What happens after the row's last entry: two words and a
             // drawing each, one width, so nothing moves when it flips.
@@ -567,10 +561,6 @@ Item {
                 widest: "循环"
                 enabled: row.main ? !!row.view.player : !!row.player
                 onClicked: row.flipLoop()
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: row.loop ? "循环播放：放完这条轨道的最后一个素材后从第一个重来；点一下改为单次"
-                                       : "单次（播完即停）：放完这条轨道的最后一个素材后停在最后一帧；点一下改为循环播放"
             }
             Item { Layout.preferredWidth: 4 }
             // This track's layer floated to the top on the board, and chosen
@@ -585,9 +575,6 @@ Item {
                 iconName: "arrow-up-to-line"
                 text: "置顶"
                 onClicked: row.view.bringUp(row.key)
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: row.name + " 在画板上浮到最上层并选中，好调整大小和位置（在画外时铺满画面）；实时模式下观众立刻看到，确认后上屏时按 ✓ 才上屏（直接上屏也可按 [）"
             }
         }
         // Play and the key that plays from the cursor, right before the speed
@@ -939,9 +926,6 @@ Item {
                 onReleased: held = ""
                 onCanceled: held = ""
                 onWheel: wheel => row.scroll(wheel, row.laneWidth / 2)
-                ToolTip.visible: containsMouse && !pressed && hoverZone === "mark"
-                ToolTip.delay: 900
-                ToolTip.text: "按下或拖动放光标；回车或「跳至」从光标处播放 · 放大后：拖方框移动显示的区间，拖两端改宽窄"
             }
         }
 
@@ -1068,9 +1052,6 @@ Item {
                                 verticalAlignment: Text.AlignVCenter
                                 color: zoomKey.enabled ? (zoomKey.hovered ? Theme.text : Theme.muted) : Theme.faint
                             }
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 600
-                            ToolTip.text: modelData.tip + "（这条轨道选中时也可按快捷键 − / = / \\）"
                         }
                     }
                 }
@@ -1246,7 +1227,7 @@ Item {
                         const c = clipAt(mouse.x)
                         if (c) {
                             pieceMenu.piece = c
-                            pieceMenu.popup()
+                            pieceMenu.popup(laneArea, mouse.x, mouse.y - pieceMenu.implicitHeight)
                         } else {
                             header.openMenu(laneArea, mouse.x, mouse.y)
                         }
@@ -1444,9 +1425,6 @@ Item {
             enabled: thumb.visible
             cursorShape: thumb.live ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: if (thumb.live) thumb.picked()
-            ToolTip.visible: containsMouse && thumb.tip.length > 0
-            ToolTip.delay: 500
-            ToolTip.text: thumb.tip
         }
     }
 

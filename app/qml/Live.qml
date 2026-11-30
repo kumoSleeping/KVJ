@@ -102,11 +102,12 @@ QtObject {
     // The reactions on offer: Noto's animated emoji, as Google Meet shows them.
     // `still` is the frame that stands for one while it is not playing.
     readonly property var emoji: [
+        { glyph: "⚡", file: "26a1" }, { glyph: "🐍", file: "1f40d" },
         { glyph: "🎉", file: "1f389", still: 13 }, { glyph: "👏", file: "1f44f", still: 6 }, { glyph: "💖", file: "1f496" },
         { glyph: "🔥", file: "1f525" }, { glyph: "😂", file: "1f602" }, { glyph: "😮", file: "1f62e" },
         { glyph: "🙌", file: "1f64c", still: 8 }, { glyph: "🥳", file: "1f973" }, { glyph: "😍", file: "1f60d" },
         { glyph: "🤘", file: "1f918" }, { glyph: "✨", file: "2728" }, { glyph: "🪩", file: "1faa9" },
-        { glyph: "🐍", file: "1f40d" }, { glyph: "💥", file: "1f4a5" }, { glyph: "⚡", file: "26a1" },
+        { glyph: "💥", file: "1f4a5" },
         { glyph: "💯", file: "1f4af" }, { glyph: "🤯", file: "1f92f" }, { glyph: "💃", file: "1f483" },
         { glyph: "🎶", file: "1f3b6" }, { glyph: "😎", file: "1f60e" }, { glyph: "🤩", file: "1f929" },
         { glyph: "🥁", file: "1f941" }, { glyph: "🎸", file: "1f3b8" }, { glyph: "🚀", file: "1f680" },

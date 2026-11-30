@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import KVJ
 
 // One sticker: an image (animated when it is a GIF or WebP within limits,
@@ -27,17 +28,24 @@ Item {
     x: px * (area ? area.width : 0) - width / 2
     y: py * (area ? area.height : 0) - height / 2
     rotation: angle
+    readonly property int previewRows: {
+        const need = Math.ceil(tall * Math.max(1, Screen.devicePixelRatio))
+        return need <= 256 ? 256 : need <= 512 ? 512 : need <= 1024 ? 1024 : 1440
+    }
 
     Image {
         id: still
         anchors.fill: parent
         visible: !root.words && !root.moving
         source: visible ? root.source : ""
-        sourceSize.height: root.lite ? 256 : 1440
+        // The preview's as sharp as it is drawn on this screen, in steps (no
+        // decoding again at every size while it is sized); the projection's
+        // large.
+        sourceSize.height: root.lite ? root.previewRows : 1440
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         smooth: true
-        mipmap: !root.lite
+        mipmap: true
     }
     // GIFs play in the preview too, so what is posted is seen moving. Each
     // frame is decoded when due, never all kept: a long 1080p GIF cached whole

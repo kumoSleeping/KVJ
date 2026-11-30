@@ -107,15 +107,12 @@ ApplicationWindow {
     property real titleHeight: 0
     // The bars float over the picture, each at its edge of the window, out
     // while the pointer is at that edge or over the bar (Reveal): the top bar
-    // (on macOS with the window's own buttons), the library at the left,
-    // the rails at the right, the timeline at the foot. Where the pointer
+    // (on macOS with the window's own buttons), the timeline at the foot. Where the pointer
     // is over the window, kept by the watch over it (edgeHover).
     property point pointer
     property bool pointerIn: false
     function updateBars() {
         topReveal.update()
-        libReveal.update()
-        sideReveal.update()
     }
     // Every bar out at once (a development aid, `bars 1`).
     property bool barsForced: false
@@ -177,6 +174,9 @@ ApplicationWindow {
     // stop on the last frame.
     property bool loopOn: false
     property int fadeMs: 400
+    // The window's picture at 24 frames a second, not at the video's own
+    // (播放设置, the 渐变 key's popover); the projection's is the output's.
+    property bool lowFrameRate: false
 
     onMatchChanged: {
         if (match)
@@ -421,7 +421,7 @@ ApplicationWindow {
     // "drop" turns the entry on the screen off as the sidebar's confirmed
     // second press does; "effect <key> <0–1>" sets an effect, "swap <a> <b>"
     // swaps two of the rail's places (Live.layout); "set <no.>" chooses that Set as the sidebar does;
-    // "library 0|1" puts the column at the left away or brings it out.
+    // "add" opens 素材 (AddPop).
     // "boardzoom <0.4–1>" sizes the board's view;
     // "dragsim X Y | off" shows the track rows as a drag at (X, Y) would.
     // "cc <number> <value>" acts as the controller's control change would,
@@ -461,7 +461,7 @@ ApplicationWindow {
         case "pick": mixer.selected = Number(w[1] || 0); break
         case "fill": mixer.fill(Math.max(0, mixer.selected)); break
         case "revert": Switcher.revert(); break
-        case "library": app.libraryShown = Number(w[1] || 0) > 0; break
+        case "add": app.openAdd(timeline.addKey); break
         case "boardzoom": mixer.setZoom(Number(w[1] || 1)); break
         // Every bar out (1) or back to the pointer (0).
         case "bars": app.barsForced = Number(w[1] || 0) > 0; break
@@ -690,6 +690,7 @@ ApplicationWindow {
             app.placeOn(known, track)
         if (fresh.length)
             app.addUrls(fresh, track)
+        app.noteRecent(list)
     }
     // A double-click on videos at the left: after what is on the track.
     function filesAnywhere(urls) {
@@ -908,6 +909,7 @@ ApplicationWindow {
         category: "player"
         property alias fadeMs: app.fadeMs
         property alias loop: app.loopOn
+        property alias lowFrameRate: app.lowFrameRate
     }
     Shortcut {
         sequences: ["Left"]
@@ -1023,17 +1025,159 @@ ApplicationWindow {
         onActivated: timeline.fit()
     }
 
-    // The column at the left (Library): shown or put away by its key in the
-    // title bar or Ctrl+B (⌘B); kept between runs.
-    property bool libraryShown: true
+    // —— 素材: the videos and pictures used lately (AddPop, from the key at
+    // the track's end), newest first, each with when it was last used (ms;
+    // 0: not known, before this was kept); the library's videos after them ——
+    property var recentKept: []
+    property string recentJson: ""
     Settings {
         category: "library"
-        property alias shown: app.libraryShown
+        property alias recent: app.recentKept
+        property alias recentAt: app.recentJson
+    }
+    readonly property var recentAt: {
+        try {
+            const kept = JSON.parse(app.recentJson || "[]")
+            if (Array.isArray(kept) && kept.length)
+                return kept.filter(r => r && r.url)
+        } catch (e) {}
+        // As it was kept before: URLs alone.
+        return (app.recentKept || []).map(u => ({ url: String(u), at: 0 }))
+    }
+    // { url, at } newest first: those used, then the library's others.
+    readonly property var recentItems: {
+        const out = []
+        const seen = {}
+        const add = (u, at) => {
+            u = String(u)
+            if (u && !seen[u]) {
+                seen[u] = true
+                out.push({ url: u, at: at || 0 })
+            }
+        }
+        for (const r of app.recentAt)
+            add(r.url, r.at)
+        for (let i = app.entries.length - 1; i >= 0; --i)
+            add(Engine.fileUrl(app.entries[i].path), 0)
+        return out.slice(0, 400)
+    }
+    readonly property var recentUrls: recentItems.map(r => r.url)
+    function keepRecent(list) {
+        app.recentJson = JSON.stringify(list.slice(0, 200))
+    }
+    function noteRecent(urls) {
+        const fresh = Array.prototype.slice.call(urls || []).map(u => String(u))
+        if (!fresh.length)
+            return
+        const now = Date.now()
+        app.keepRecent(fresh.map(u => ({ url: u, at: now }))
+                       .concat(app.recentAt.filter(r => fresh.indexOf(r.url) < 0)))
+    }
+    // Off the list (从列表移除): forgotten here, and a video only in the
+    // library (on no track) leaves it too. What is on the timeline stays;
+    // the files are never touched.
+    function forgetRecent(urls) {
+        const gone = Array.prototype.slice.call(urls || []).map(u => String(u))
+        if (!gone.length)
+            return
+        app.keepRecent(app.recentAt.filter(r => gone.indexOf(r.url) < 0))
+        if (!app.editable)
+            return
+        for (const set of app.sets) {
+            for (const e of set.entries) {
+                if (e.enabled === false && gone.indexOf(String(Engine.fileUrl(e.path))) >= 0)
+                    Engine.removeEntry(set.id, e.id)
+            }
+        }
     }
     Shortcut {
         sequence: "Ctrl+B"
         context: Qt.ApplicationShortcut
-        onActivated: app.libraryShown = !app.libraryShown
+        onActivated: app.openAdd(timeline.addKey)
+    }
+    // 素材 from the window's lower right corner, over the timeline's keys
+    // (never on them); a second press on its key puts it away. Sized by the
+    // window: four fifths of its width, never wider than six tiles a row,
+    // and four fifths of the room above the timeline (one part left empty
+    // to four).
+    function openAdd(key) {
+        if (addPop.visible) {
+            addPop.close()
+            return
+        }
+        addPop.parent = key
+        app.placeAdd()
+        addPop.open()
+    }
+    function placeAdd() {
+        const key = addPop.parent
+        if (!key || !key.mapToItem)
+            return
+        const at = key.mapToItem(app.contentItem, 0, 0)
+        const foot = timeline.mapToItem(app.contentItem, 0, 0).y - 6
+        const room = Math.max(0, foot - Math.max(app.barMargin, app.titleHeight))
+        addPop.width = Math.min(addPop.widest, Math.max(Math.min(560, app.width - 16), Math.round(app.width * 0.8)))
+        addPop.height = Math.max(Math.min(320, room), Math.round(room * 0.8))
+        addPop.x = Math.round(app.width - app.barMargin - addPop.width - at.x)
+        addPop.y = Math.round(foot - addPop.height - at.y)
+    }
+    // (Kept so as the window or the timeline is sized: see onWidthChanged.)
+
+    // —— Every video placed on the timeline is analysed; with 自动分析 on (素材's
+    // analysis line; off at first) every other video on 素材's list too, after
+    // them (Engine.analyse passes over those analysed already, whose caches
+    // are used as they are; how many at once is the engine's, fewer while
+    // following). One taken off the timeline and the list (or, 自动分析 off,
+    // off the timeline) stops being analysed. Following meanwhile goes on as
+    // it was and takes a video in once it is analysed (the engine). ——
+    property bool autoAnalysisOn: false
+    Settings {
+        category: "analysis"
+        property alias auto: app.autoAnalysisOn
+    }
+    onAutoAnalysisOnChanged: autoAnalyse.restart()
+    // The videos analysed, in turn: those placed, then (自动分析) the list's.
+    readonly property var analysisUrls: {
+        const placed = app.placedUrls
+        if (!app.autoAnalysisOn)
+            return placed
+        const listed = app.recentUrls.filter(u => /\.(mp4|m4v|mkv|mov|webm)$/i.test(u) && placed.indexOf(u) < 0)
+        return placed.concat(listed)
+    }
+    readonly property var placedUrls: {
+        const out = []
+        for (const e of app.entries) {
+            if (e.enabled === false || e.silent)
+                continue
+            const u = String(Engine.fileUrl(e.path))
+            if (out.indexOf(u) < 0)
+                out.push(u)
+        }
+        return out
+    }
+    onAnalysisUrlsChanged: autoAnalyse.restart()
+    Timer {
+        id: autoAnalyse
+        interval: 400
+        onTriggered: {
+            const wanted = app.analysisUrls
+            const a = Engine.analysis || {}
+            const busy = (a.files || []).map(f => f.path).concat(a.queued || [])
+            const gone = busy.map(p => String(Engine.fileUrl(p))).filter(u => wanted.indexOf(u) < 0)
+            if (gone.length)
+                Engine.dropAnalysis(gone)
+            const todo = wanted.filter(u => !(Engine.analysedRevision >= 0 && Engine.isAnalysed(u)))
+            if (todo.length)
+                Engine.analyse(todo)
+        }
+    }
+    // What isAnalysed() answers comes a moment later: asked again then.
+    Connections {
+        target: Engine
+        function onAnalysedChanged() {
+            if (!Engine.analysis.running)
+                autoAnalyse.restart()
+        }
     }
 
     // Light or dark for what the system draws too (dialogs, menus, the
@@ -1081,6 +1225,7 @@ ApplicationWindow {
             // The output and the sources' light copies; it takes no room.
             Desk {
                 id: desk
+                lowFps: app.lowFrameRate
                 source: projection.surface
                 entry: projection.entry
                 projection: projection
@@ -1097,10 +1242,8 @@ ApplicationWindow {
             objectName: "timeline"
             Layout.fillWidth: true
             Layout.preferredHeight: app.footH
-            libraryOut: libReveal.shown
-            effectsOut: sideReveal.shown
-            onToggleLibrary: app.libraryShown = !app.libraryShown
-            onToggleEffects: app.effectsShown = !app.effectsShown
+            addOut: addPop.visible
+            onAddMedia: key => app.openAdd(key)
             tracks: app.trackRows
             textures: desk.textures
             followTrack: app.followTrack
@@ -1145,61 +1288,15 @@ ApplicationWindow {
         }
     }
 
-    // —— Over the picture, popped out by the keys at the timeline's two
-    // ends: the library at the left (also ⌘B), the rails of the reactions
-    // and the effects at the right ——
+    // —— Over the picture: 素材 (AddPop, from the board's ＋, also ⌘B); the
+    // effects and the reactions are on the board (Composer) ——
     readonly property real barMargin: 8
     readonly property real footH: Math.max(timeline.leastHeight, Math.min(app.height * 0.5, app.bottomHeight))
-    property bool effectsShown: false
-    Settings {
-        category: "layout"
-        property alias effects: app.effectsShown
+    AddPop {
+        id: addPop
+        app: app
+        composer: mixer
     }
-    Reveal {
-        id: libReveal
-        edge: "left"
-        atEdge: false
-        pinned: app.libraryShown
-        x: app.barMargin
-        y: Math.max(app.barMargin, app.titleHeight)
-        width: 300
-        height: canvas.height - y - app.barMargin
-        Panel {
-            Library {
-                id: library
-                anchors.fill: parent
-                anchors.margins: Theme.gap
-                composer: mixer
-                app: app
-            }
-        }
-    }
-    Reveal {
-        id: sideReveal
-        edge: "right"
-        atEdge: false
-        pinned: app.effectsShown
-        x: app.width - width - app.barMargin
-        y: Math.max(app.barMargin, app.titleHeight)
-        width: rails.implicitWidth + 2 * Theme.gap - 4
-        height: canvas.height - y - app.barMargin
-        Panel {
-            RowLayout {
-                id: rails
-                anchors.fill: parent
-                anchors.margins: Theme.gap
-                anchors.rightMargin: Theme.gap - 4
-                spacing: 4
-                Reactions {
-                    Layout.fillHeight: true
-                }
-                Effects {
-                    Layout.fillHeight: true
-                }
-            }
-        }
-    }
-
     // At the top: the top bar, out while the pointer is at the window's
     // top edge (on macOS in the title bar's row, beside the window's own
     // buttons, which come out with it). Dark blue.
@@ -1216,8 +1313,6 @@ ApplicationWindow {
             titleHeight: app.visibility === Window.FullScreen ? 0 : app.titleHeight
             // Projecting or not is told by the output key (red while it projects).
             status: app.running ? app.phaseText(app.phase) : ""
-            drawerOpen: app.libraryShown
-            onToggleDrawer: app.libraryShown = !app.libraryShown
         }
     }
 
@@ -1321,9 +1416,21 @@ ApplicationWindow {
         app.height = h
         shaping = false
     }
-    onWidthChanged: shapeTo(true)
-    onHeightChanged: shapeTo(false)
-    onFootHChanged: shapeTo(false)
+    onWidthChanged: {
+        shapeTo(true)
+        if (addPop.visible)
+            Qt.callLater(app.placeAdd)
+    }
+    onHeightChanged: {
+        shapeTo(false)
+        if (addPop.visible)
+            Qt.callLater(app.placeAdd)
+    }
+    onFootHChanged: {
+        shapeTo(false)
+        if (addPop.visible)
+            Qt.callLater(app.placeAdd)
+    }
     Connections {
         target: desk
         function onAspectChanged() { app.shapeTo(true) }

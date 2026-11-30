@@ -120,9 +120,6 @@ ColumnLayout {
                 bar.stick(words.text)
                 words.clear()
             }
-            ToolTip.visible: hovered
-            ToolTip.delay: 600
-            ToolTip.text: "做成文字贴图，贴在画板中间，随上屏（" + (Qt.platform.os === "osx" ? "⌘" : "Ctrl+") + "回车）"
         }
         TextButton {
             Layout.fillWidth: true
@@ -137,9 +134,6 @@ ColumnLayout {
             text: bar.mode < 3 ? "发弹幕" : "居中发出"
             enabled: words.text.trim().length > 0
             onClicked: words.accepted()
-            ToolTip.visible: hovered
-            ToolTip.delay: 600
-            ToolTip.text: "直接发到观众画面（回车）"
         }
     }
 }

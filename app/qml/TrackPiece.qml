@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
+import QtQuick.Shapes
 import KVJ
 
 // One entry on a timeline row: its tempo a block a section with its BPM, its
@@ -29,6 +30,18 @@ Item {
     readonly property real cx: (modelData.start - view.viewLeft) * view.pps
     readonly property real cw: modelData.length * view.pps
     readonly property bool playing: entry.id === playingId
+    // Its file being analysed (自动分析): how far ({fraction}, queued when
+    // it waits its turn), else null.
+    readonly property var job: {
+        const a = Engine.analysis || {}
+        const path = entry.path
+        if (!path || entry.silent)
+            return null
+        for (const f of (a.files || []))
+            if (f.path === path)
+                return { fraction: f.fraction || 0, queued: false }
+        return (a.queued || []).indexOf(path) >= 0 ? { fraction: 0, queued: true } : null
+    }
     x: Math.max(0, cx)
     width: Math.max(0, Math.min(cx + cw, stripWidth) - x)
     height: tempoHeight + filmHeight + 1 + waveHeight
@@ -84,7 +97,7 @@ Item {
             visible: wave.findingTempo && wave.tempo.length === 0 && piece.width > 120
             x: Math.max(6, -piece.cx + 6)
             anchors.verticalCenter: parent.verticalCenter
-            text: wave.analysing ? "" : "分析速度…"
+            text: wave.analysing || piece.job ? "" : "分析速度…"
             font.pixelSize: 10
             color: Theme.faint
         }
@@ -121,7 +134,7 @@ Item {
             color: Theme.dark ? "#8c000000" : "#7dffffff"
         }
         Text {
-            visible: wave.analysing && piece.width > 120
+            visible: wave.analysing && !piece.job && piece.width > 120
             anchors.centerIn: parent
             text: "分析波形…"
             font.pixelSize: 11
@@ -135,6 +148,58 @@ Item {
             font.pixelSize: 11
             color: Theme.faint
         }
+    }
+    // 自动分析 under way: a pie in the middle of the sound's panel (of what
+    // of the entry is in view), filling as the file is read; a bare ring
+    // while it waits its turn.
+    Item {
+        id: pie
+        visible: !!piece.job && piece.width > 30
+        readonly property real fraction: piece.job ? piece.job.fraction : 0
+        readonly property real r: 10
+        width: 2 * r + 4
+        height: width
+        x: (piece.width - width) / 2
+        y: wave.y + (wave.height - height) / 2
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            color: Theme.dark ? "#cc0d1117" : "#ccffffff"
+        }
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: Theme.faint
+                strokeWidth: 1.5
+                PathAngleArc {
+                    centerX: pie.width / 2
+                    centerY: pie.height / 2
+                    radiusX: pie.r
+                    radiusY: pie.r
+                    startAngle: 0
+                    sweepAngle: 360
+                }
+            }
+            ShapePath {
+                fillColor: Theme.warn
+                strokeWidth: -1
+                startX: pie.width / 2
+                startY: pie.height / 2
+                PathAngleArc {
+                    centerX: pie.width / 2
+                    centerY: pie.height / 2
+                    radiusX: pie.r - 2
+                    radiusY: pie.r - 2
+                    startAngle: -90
+                    sweepAngle: 360 * Math.max(0, Math.min(1, pie.fraction))
+                    moveToStart: false
+                }
+                PathLine { x: pie.width / 2; y: pie.height / 2 }
+            }
+        }
+        HoverHandler { id: pieHover }
     }
     // Between the picture and the sound: the panel's tone.
     Rectangle {
@@ -180,7 +245,10 @@ Item {
         x: 6
         y: piece.tempoHeight + (piece.small ? 3 : 5)
         readonly property string alike: Engine.alike[piece.entry.id] || ""
-        width: Math.min(name.implicitWidth + 12 + (alike ? 16 : 0), piece.width - 12)
+        // Analysed (自动分析 done): a green dot after its name.
+        readonly property bool analysed: !piece.entry.silent && Engine.analysedRevision >= 0
+                                         && Engine.isAnalysed(Engine.fileUrl(piece.entry.path))
+        width: Math.min(name.implicitWidth + 12 + (alike ? 16 : 0) + (analysed ? 12 : 0), piece.width - 12)
         height: piece.small ? 16 : 18
         radius: 4
         visible: width > 24
@@ -195,21 +263,28 @@ Item {
             sourceSize: Qt.size(12, 12)
             color: Theme.warn
             HoverHandler { id: alikeHover }
-            ToolTip.visible: alikeHover.hovered
-            ToolTip.delay: 200
-            ToolTip.text: parent.alike + "\n声学追踪分不清声音相同的素材，可能停在另一个上"
         }
         Text {
             id: name
             anchors.fill: parent
             anchors.leftMargin: alikeMark.visible ? 19 : 6
-            anchors.rightMargin: 6
+            anchors.rightMargin: parent.analysed ? 18 : 6
             verticalAlignment: Text.AlignVCenter
             text: (piece.numbered ? piece.modelData.n + "  " : "") + piece.entry.title
             font.pixelSize: piece.small ? 10 : 11
             font.weight: piece.playing ? Font.DemiBold : Font.Normal
             color: "white"
             elide: Text.ElideRight
+        }
+        Rectangle {
+            visible: parent.analysed
+            anchors.right: parent.right
+            anchors.rightMargin: 7
+            anchors.verticalCenter: parent.verticalCenter
+            width: 7
+            height: 7
+            radius: 3.5
+            color: Theme.ok
         }
     }
 }

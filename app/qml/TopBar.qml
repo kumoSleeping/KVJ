@@ -6,8 +6,8 @@ import KVJ
 
 // The window's top bar: on macOS it is the title bar itself, beside the
 // window's own keys (`inset` leaves them room) and it moves the window; where
-// the system keeps its title bar it sits under it. The name, the key of the
-// Sets' drawer and what is going on at the left; at the right the light or
+// the system keeps its title bar it sits under it. What is going on at
+// the left; at the right the light or
 // dark look. (No name: the window is KVJ.)
 Rectangle {
     id: top
@@ -22,10 +22,7 @@ Rectangle {
     // What is going on, in a word or two, and whether it is live.
     property string status: ""
     property bool live: false
-    // The library drawer: out or not; its key comes first in the bar.
-    property bool drawerOpen: false
 
-    signal toggleDrawer()
     // Something of it is open (关于, the report): it stays out meanwhile.
     readonly property bool holding: about.visible || report.visible
     // Where the board puts its view size, beside 关于 and the look key.
@@ -49,26 +46,6 @@ Rectangle {
         anchors.leftMargin: top.unified && top.inset > 0 ? top.inset + 14 : 16
         anchors.rightMargin: 8
         spacing: 10
-
-        // The library's drawer, right after the window's own keys (on
-        // Windows, at the top left). Files dragged onto it bring it out.
-        IconButton {
-            implicitWidth: 28
-            implicitHeight: 24
-            iconSize: 15
-            iconName: "panel-left"
-            active: top.drawerOpen
-            tip: (top.drawerOpen ? "收起素材" : "素材") + "（" + (Qt.platform.os === "osx" ? "⌘B" : "Ctrl+B") + "）"
-            onClicked: top.toggleDrawer()
-            DropArea {
-                anchors.fill: parent
-                onEntered: drag => {
-                    drag.accepted = false
-                    if (!top.drawerOpen)
-                        top.toggleDrawer()
-                }
-            }
-        }
 
         // What is going on: listening, following, projecting.
         Rectangle {
