@@ -225,10 +225,14 @@ Item {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: confirm.mode === 1 ? "听音乐、判断位置，画面仍归播放器；听到的位置显示在时间线上，点一下渐变过去。"
-                                         : "画面跟着音乐走：对速让速度跟上，跳转在偏离超过 2.5 秒或换了素材时把画面移过去。"
-                font.pixelSize: Theme.sizeXs
-                color: Theme.muted
+                text: confirm.mode === 1 ? "只听，不动画面。听到哪儿，时间线上就标出哪儿，点一下跳过去。"
+                                         : "画面跟着音乐走。速度自动对上，DJ 跳段，画面也跟过去。"
+                font.pixelSize: Theme.sizeSm
+                color: Theme.body
+            }
+            Sketch {
+                Layout.fillWidth: true
+                follow: confirm.mode === 2
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -308,6 +312,100 @@ Item {
         }
     }
 
+    // What 监听 and 跟随 do, drawn: a track with its entries and the
+    // playhead; the place the music is heard at, framed in red. 监听: the
+    // place stands out as a small picture over the track, the playhead stays.
+    // 跟随: the playhead goes there.
+    component Sketch: Item {
+        id: sketch
+        property bool follow: false
+        implicitHeight: 84
+        readonly property real heardAt: 0.66
+        readonly property real playAt: 0.24
+        readonly property real trackY: 60
+        // The track: four entries.
+        Repeater {
+            model: [[0, 0.3], [0.31, 0.55], [0.56, 0.8], [0.81, 1]]
+            Rectangle {
+                required property var modelData
+                x: sketch.width * modelData[0]
+                y: sketch.trackY
+                width: sketch.width * (modelData[1] - modelData[0])
+                height: 14
+                radius: 3
+                color: Theme.dark ? "#21262d" : "#e9e9ee"
+            }
+        }
+        // Where the picture was, and (跟随) the way it goes.
+        Rectangle {
+            x: sketch.width * sketch.playAt - 1
+            y: sketch.trackY - 6
+            width: 2
+            height: 26
+            radius: 1
+            color: Theme.muted
+            opacity: sketch.follow ? 0.45 : 1
+        }
+        Rectangle {
+            visible: sketch.follow
+            x: sketch.width * sketch.playAt + 4
+            y: sketch.trackY + 6
+            width: sketch.width * (sketch.heardAt - sketch.playAt) - 10
+            height: 2
+            color: Theme.muted
+        }
+        Text {
+            visible: sketch.follow
+            x: sketch.width * sketch.heardAt - 10
+            y: sketch.trackY - 1
+            text: "›"
+            font.pixelSize: 14
+            font.weight: Font.Bold
+            color: Theme.muted
+        }
+        // 监听: the small picture of where it is heard, over the track.
+        Rectangle {
+            visible: !sketch.follow
+            x: sketch.width * sketch.heardAt - width / 2
+            y: 8
+            width: 56
+            height: 32
+            radius: 4
+            color: "black"
+            border.width: 1.5
+            border.color: Theme.dark ? "#f0883e" : "#e8590c"
+        }
+        // 跟随: the playhead, there now.
+        Rectangle {
+            visible: sketch.follow
+            x: sketch.width * sketch.heardAt - 1.5
+            y: sketch.trackY - 8
+            width: 3
+            height: 30
+            radius: 1.5
+            color: Theme.text
+        }
+        // The red frame: what the music was matched to.
+        Rectangle {
+            x: sketch.width * sketch.heardAt - width / 2
+            y: sketch.follow ? sketch.trackY - 12 : 3
+            width: sketch.follow ? 34 : 68
+            height: sketch.follow ? 38 : sketch.trackY + 20 - 3
+            radius: 5
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.danger
+        }
+        Text {
+            x: sketch.width * sketch.heardAt + (sketch.follow ? 22 : 40)
+            y: sketch.follow ? sketch.trackY - 10 : 6
+            text: sketch.follow ? "画面跟到这里" : "听到的位置"
+            font.pixelSize: Theme.sizeXs
+            font.weight: Font.DemiBold
+            color: Theme.danger
+        }
+    }
+
     function percent(r) {
         const p = (r - 1) * 100
         return (p > 0.05 ? "+" : p < -0.05 ? "−" : "±") + Math.abs(p).toFixed(1) + "%"
@@ -383,9 +481,9 @@ Item {
         property bool canStart: false
         signal chosen(int mode)
         readonly property var keys: [
-            { label: "关闭", icon: "x", tip: "关闭声学追踪：不听也不动画面" },
-            { label: "监听", icon: "ear", tip: "监听不追踪：听音乐、判断位置，画面仍归播放器；位置显示在时间线上，点一下渐变过去" },
-            { label: "跟随", icon: "music", tip: "监听并追踪：画面跟着音乐走" }
+            { label: "关闭", icon: "x" },
+            { label: "监听", icon: "ear" },
+            { label: "跟随", icon: "music" }
         ]
         implicitHeight: 28
         radius: Theme.radius
@@ -436,9 +534,6 @@ Item {
                             }
                         }
                     }
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: modelData.tip
                 }
             }
         }
