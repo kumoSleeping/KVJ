@@ -24,6 +24,29 @@ Sticker {
     signal asLayer(string sid, string source)
 
     readonly property bool isChosen: chosen === model.sid
+    // Not on the air as it is here (确认后上屏, before ✓): its edge flashes red.
+    readonly property bool unapplied: {
+        Live.revision
+        Live.airRevision
+        return !Switcher.follow && !Live.stickerAired(model.sid)
+    }
+    Rectangle {
+        id: unappliedEdge
+        visible: frame.unapplied
+        z: 50
+        anchors.fill: parent
+        anchors.margins: -3
+        radius: 3
+        color: "transparent"
+        border.width: 2.5
+        border.color: Theme.danger
+        SequentialAnimation on opacity {
+            running: unappliedEdge.visible
+            loops: Animation.Infinite
+            NumberAnimation { from: 1; to: 0.15; duration: 480; easing.type: Easing.InOutSine }
+            NumberAnimation { from: 0.15; to: 1; duration: 480; easing.type: Easing.InOutSine }
+        }
+    }
     readonly property real handle: 9
 
     kind: model.kind

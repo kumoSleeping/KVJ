@@ -263,6 +263,19 @@ QtObject {
         changed()
         return sid
     }
+    // The sticker on the preview is on the air just as it is there.
+    function stickerAired(sid) {
+        const i = find(sid)
+        if (i < 0)
+            return false
+        const b = staged.get(i)
+        for (let j = 0; j < stickers.count; ++j) {
+            const a = stickers.get(j)
+            if (a.sid === sid)
+                return fields.every(f => a[f] === b[f])
+        }
+        return false
+    }
     function find(sid) {
         for (let i = 0; i < staged.count; ++i)
             if (staged.get(i).sid === sid)

@@ -20,8 +20,8 @@ import KVJ
 // line of keys under the picture: the lock (实时 or 确认后上屏), 撤回 and the check
 // (上屏), on the line of keys under it. In 实时 every change here is on the air at once; locked, the audience
 // keeps what was last put out until the check (Switcher.apply, also Space), and
-// while the board differs from it the picture's edge flashes red: this board is
-// the one picture of the window, there is no output monitor. The picture's
+// each layer or sticker not on the air as it is here flashes a red edge: this
+// board is the one picture of the window, there is no output monitor. The picture's
 // sound, the output, + 相机 and 文字 are on the timeline's top line; the
 // dissolve is the one 渐变 at its right (Switcher.fadeMs, set by the host).
 //
@@ -550,30 +550,6 @@ ColumnLayout {
                     textures: composer.textures
                     operator: true
                 }
-            }
-        }
-        // Changes waiting for ✓ (确认后上屏): the audience does not see this
-        // picture yet, so its edge flashes red, the one red of the board,
-        // until it is put on the air or taken back.
-        Rectangle {
-            id: unapplied
-            readonly property bool on: !Switcher.follow && Switcher.pending
-            z: 8
-            x: screen.x
-            y: screen.y
-            width: screen.width
-            height: screen.height
-            radius: 3
-            color: "transparent"
-            border.width: 3
-            border.color: Theme.danger
-            visible: on
-            SequentialAnimation on opacity {
-                running: unapplied.on
-                loops: Animation.Infinite
-                alwaysRunToEnd: false
-                NumberAnimation { from: 1; to: 0.2; duration: 520; easing.type: Easing.InOutSine }
-                NumberAnimation { from: 0.2; to: 1; duration: 520; easing.type: Easing.InOutSine }
             }
         }
         // —— The view's size: − bar + ——
@@ -1220,6 +1196,8 @@ ColumnLayout {
                     readonly property var s: composer.slots[index]
                     readonly property bool chosen: index === composer.selected
                     readonly property bool lost: !composer.known(s.source)
+                    // Not on the air as it is here (确认后上屏, before ✓).
+                    readonly property bool unapplied: !Switcher.follow && !Switcher.slotAired(s)
                     visible: Switcher.inPicture(s)
                     x: screen.x + s.x * screen.width
                     y: screen.y + s.y * screen.height
@@ -1244,6 +1222,22 @@ ColumnLayout {
                                 color: "transparent"
                                 border.width: edge.chosen ? 1.5 : 1
                                 border.color: edge.chosen ? "#ffffff" : "#40ffffff"
+                            }
+                            // Not on the air yet: its edge flashes red until ✓ or 撤回.
+                            Rectangle {
+                                id: unappliedEdge
+                                visible: edge.unapplied
+                                anchors.fill: parent
+                                anchors.margins: -2
+                                color: "transparent"
+                                border.width: 2.5
+                                border.color: Theme.danger
+                                SequentialAnimation on opacity {
+                                    running: unappliedEdge.visible
+                                    loops: Animation.Infinite
+                                    NumberAnimation { from: 1; to: 0.15; duration: 480; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 0.15; to: 1; duration: 480; easing.type: Easing.InOutSine }
+                                }
                             }
                             // The chosen one's frame also in ink just outside: where
                             // it reaches past the picture (onto the light ground) its

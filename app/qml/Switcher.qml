@@ -451,6 +451,12 @@ QtObject {
     // Following: what is made on the preview is on the air at once, cut.
     property bool follow: false
 
+    // The preview's slot `s` is on the air just as it is (a slot of the same
+    // source, alike in every way).
+    function slotAired(s) {
+        const p = (program && program.slots ? program.slots : []).find(o => o.source === s.source)
+        return !!p && JSON.stringify(p) === JSON.stringify(s)
+    }
     function apply() {
         Live.goLive()
         const next = copy(preview)
