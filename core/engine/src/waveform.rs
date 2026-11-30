@@ -4,7 +4,8 @@
 //!
 //! Per column: the height (0..255) is the total band energy between the 5th and
 //! 99th percentile of the file's energy over KDJ's buckets (a quarter second),
-//! raised to 1.2, so a pixel showing the energy of its columns stands like
+//! raised to 1.2, after quiet stretches are lifted part of the way to the loud
+//! ones (see [`lift`]): a set's songs were not recorded at one level. So a pixel showing the energy of its columns stands like
 //! KDJ's preview while single columns still show the beat; R, G and B are the low
 //! (< 200 Hz), mid (200–1500 Hz) and high (1500–8000 Hz) shares of the column
 //! against their median share over the file, the same strengths KDJ hands its
@@ -22,7 +23,8 @@ use std::{
 /// Columns a second.
 pub const RATE: f64 = 100.;
 // 3: heights no longer all full over files with digital silence.
-const REVISION: u32 = 3;
+// 4: quiet stretches lifted part of the way (`lift`).
+const REVISION: u32 = 4;
 const MAGIC: &[u8; 8] = b"KVJWAVE\0";
 const LOW_HZ: f64 = 200.;
 const HIGH_HZ: f64 = 1500.;
@@ -36,6 +38,19 @@ const COLOR_SPAN_SECONDS: f64 = 1.;
 /// KDJ averages energy over 4096 buckets a track before it normalises the
 /// height: a quarter second or so for the usual song.
 const BUCKET_SECONDS: f64 = 0.25;
+/// The level a stretch is lifted by is taken over blocks this long, averaged
+/// over `LEVEL_BLOCKS` of them (about 20 s): long enough that a song's own
+/// breakdowns and drops keep their shape, short enough to follow the songs.
+const LEVEL_BLOCK_SECONDS: f64 = 1.;
+const LEVEL_BLOCKS: usize = 21;
+/// A stretch this many dB under the loud ones is lifted by `LIFT` of that, at
+/// most `LIFT_MAX_DB`: quieter stays thinner, but not a line.
+const LIFT: f64 = 0.6;
+const LIFT_MAX_DB: f64 = 20.;
+/// Nothing is lifted this far under the loud ones (silence, a room's hiss),
+/// fully from `SILENT_FADE_DB` above it.
+const SILENT_DB: f64 = -60.;
+const SILENT_FADE_DB: f64 = 15.;
 
 pub struct Waveform {
     /// Heights, then R, G, B: `columns` bytes each.
@@ -218,7 +233,8 @@ fn shape(bands: &[Vec<f64>; 3]) -> Waveform {
     if count == 0 {
         return Waveform { bytes, columns: 0 };
     }
-    let energy: Vec<f64> = (0..count).map(|i| bands[0][i] + bands[1][i] + bands[2][i]).collect();
+    let mut energy: Vec<f64> = (0..count).map(|i| bands[0][i] + bands[1][i] + bands[2][i]).collect();
+    lift(&mut energy);
     let amp: Vec<f64> = energy.iter().map(|e| e.sqrt()).collect();
     let bucket = ((BUCKET_SECONDS * RATE) as usize).max(1) | 1;
     let mut sorted: Vec<f64> = if count > bucket { moving_average(&energy, bucket) } else { energy }
@@ -262,6 +278,44 @@ fn shape(bands: &[Vec<f64>; 3]) -> Waveform {
         }
     }
     Waveform { bytes, columns: count }
+}
+
+/// Lifts quiet stretches of `energy` (columns) part of the way to the loud
+/// ones, as an automatic gain would, by their level over some 20 s against the
+/// file's loud level; silence is left alone.
+fn lift(energy: &mut [f64]) {
+    let block = ((LEVEL_BLOCK_SECONDS * RATE) as usize).max(1);
+    let blocks: Vec<f64> = energy
+        .chunks(block)
+        .map(|c| c.iter().filter(|v| v.is_finite()).sum::<f64>() / c.len() as f64)
+        .collect();
+    let level: Vec<f64> = moving_average(&blocks, LEVEL_BLOCKS);
+    let mut loud: Vec<f64> = level.iter().copied().filter(|v| *v > 0.).collect();
+    if loud.is_empty() {
+        return;
+    }
+    loud.sort_by(f64::total_cmp);
+    let reference = percentile(&loud, 90.);
+    // The lift of each block in dB (of amplitude).
+    let gain: Vec<f64> = level
+        .iter()
+        .map(|&l| {
+            let under = if l > 0. { 10. * (l / reference).log10() } else { f64::NEG_INFINITY };
+            if under >= 0. {
+                return 0.;
+            }
+            let fade = ((under - SILENT_DB) / SILENT_FADE_DB).clamp(0., 1.);
+            (-under * LIFT).min(LIFT_MAX_DB) * fade
+        })
+        .collect();
+    // Between the blocks' centres, so a lift never steps.
+    for (i, e) in energy.iter_mut().enumerate() {
+        let at = ((i as f64 + 0.5) / block as f64 - 0.5).clamp(0., (gain.len() - 1) as f64);
+        let a = at.floor() as usize;
+        let b = (a + 1).min(gain.len() - 1);
+        let db = gain[a] + (gain[b] - gain[a]) * (at - a as f64);
+        *e *= 10f64.powf(db / 10.);
+    }
 }
 
 /// Linear interpolation on sorted values, `p` in 0..=100.
@@ -360,6 +414,20 @@ mod tests {
         let wave = shape(&bands);
         let full = wave.bytes[..n].iter().filter(|v| **v == 255).count();
         assert!(full * 4 < n, "{full} of {n} columns full");
+    }
+
+    #[test]
+    fn a_quieter_song_is_thinner_but_not_a_line() {
+        // Loud, then the same 20 dB down, then silence.
+        let sr = 16_000;
+        let mut samples = tone(440., 40., sr);
+        samples.extend(tone(440., 40., sr).iter().map(|v| v * 0.1));
+        samples.extend(vec![0f32; sr as usize * 30]);
+        let wave = shape(&bands_of(&samples, sr));
+        let (loud, quiet) = (wave.bytes[2000] as f64, wave.bytes[6000] as f64);
+        // Unlifted it would be 0.1^1.2 of the loud height: some 6 %.
+        assert!(quiet > loud * 0.25 && quiet < loud * 0.6, "loud {loud}, quiet {quiet}");
+        assert!(wave.bytes[9500..wave.columns].iter().all(|v| *v == 0));
     }
 
     #[test]
