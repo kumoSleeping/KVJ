@@ -617,10 +617,10 @@ Item {
 
 
         // —— Where a jump would go, each a small picture over its place on
-        // the whole-row bar under it, an arrow down to it: the cursor while a
+        // the whole-row bar under it: the cursor (ink edge) while a
         // jump to it waits (placed by hand, not where the picture is), and
-        // where listening hears the music while it does not move the
-        // picture (监听, or 跟随 with 跳转 paused). A click goes there,
+        // where listening hears the music (orange edge) while it does not
+        // move the picture (监听, or 跟随 with 跳转 paused). A click goes there,
         // dissolving as every jump does (渐变). Nothing shown, the band
         // stays empty and keeps its room. ——
         Item {
@@ -629,7 +629,7 @@ Item {
             y: row.barHeight
             width: parent.width
             height: row.previewHeight
-            readonly property real boxH: height - 16
+            readonly property real boxH: height - 8
             readonly property real boxW: Math.round(boxH * 16 / 9)
             function along(t) {
                 return row.total > 0 ? width * Math.max(0, Math.min(1, t / row.total)) : 0
@@ -687,7 +687,6 @@ Item {
                 visible: previews.cursorShown
                 boxW: previews.boxW
                 boxH: previews.boxH
-                pointX: previews.cursorX
                 middle: previews.middles.cursor
                 tint: Theme.text
                 word: "光标"
@@ -734,9 +733,8 @@ Item {
                 visible: !!previews.heardClip
                 boxW: previews.boxW
                 boxH: previews.boxH
-                pointX: previews.heardX
                 middle: previews.middles.heard
-                tint: Theme.ok
+                tint: Theme.dark ? "#f0883e" : "#e8590c"
                 word: "监听"
                 time: previews.heardClip ? (row.clips.length > 1 ? previews.heardClip.n + " · " : "") + row.view.clock(previews.heardAt, true) : ""
                 live: !!previews.app && previews.app.manualSeek
@@ -1295,12 +1293,11 @@ Item {
     }
 
     // A preview over the whole-row bar: a small black box (what is put in
-    // it is its picture) with its word and time along its foot, and an arrow
-    // from it down to `pointX` on the bar; `middle` is where the box stands
-    // across. Its edge and arrow in `tint`; a click (while `live`) is picked().
+    // it is its picture) with its word and time along its foot, standing over
+    // its place on the bar (`middle`, moved aside only when the other one is
+    // close). Its edge in `tint`; a click (while `live`) is picked().
     component Thumb: Item {
         id: thumb
-        property real pointX: 0
         property real middle: 0
         property real boxW: 128
         property real boxH: 72
@@ -1315,36 +1312,11 @@ Item {
 
         readonly property bool hot: area.containsMouse && live
         readonly property real boxX: Math.round(middle - boxW / 2)
-        readonly property real boxBottom: 2 + boxH
-        // Where the arrow leaves the box: above its place, if the box is.
-        readonly property real stemX: Math.max(boxX + 8, Math.min(boxX + boxW - 8, pointX))
 
-        Shape {
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: thumb.tint
-                strokeWidth: 2
-                fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                startX: thumb.stemX
-                startY: thumb.boxBottom
-                PathLine { x: thumb.pointX; y: thumb.height - 5 }
-            }
-            ShapePath {
-                strokeColor: "transparent"
-                fillColor: thumb.tint
-                startX: thumb.pointX - 5
-                startY: thumb.height - 7
-                PathLine { x: thumb.pointX + 5; y: thumb.height - 7 }
-                PathLine { x: thumb.pointX; y: thumb.height }
-                PathLine { x: thumb.pointX - 5; y: thumb.height - 7 }
-            }
-        }
         Rectangle {
             id: box
             x: thumb.boxX
-            y: 2
+            y: thumb.height - height - 4
             width: thumb.boxW
             height: thumb.boxH
             radius: 5
