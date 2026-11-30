@@ -9,8 +9,7 @@ import KVJ
 // 关闭 | 监听 | 跟随, one key of three (Modes): 监听 and 跟随 open a popover
 // that asks again, with what they start with (the input with its channels, a
 // device with more than two listing each pair; 现场模式; 刷新; 画面偏移,
-// dragged or wheeled; for 跟随 its two helpers, 对速 and 跳转); 跳至此处
-// (the crosshair); then the input's level, what it found (the title, or
+// dragged or wheeled; for 跟随 its two helpers, 对速 and 跳转); then the input's level, what it found (the title, or
 // the phase) and how fast it hears the music. It has no picture: where the music is heard is a preview over
 // the timeline (TrackRow); the one picture is the board's.
 //
@@ -109,15 +108,6 @@ Item {
                 else
                     confirm.ask(m)
             }
-        }
-        IconButton {
-            implicitWidth: 26
-            implicitHeight: 26
-            iconName: "crosshair"
-            iconSize: 14
-            tip: "跳至此处：播放器跳到声学追踪判断的位置（也可点时间线上的监听预览）"
-            enabled: !!root.match && !!root.app && root.app.manualSeek
-            onClicked: root.app.jumpToMatch()
         }
         // The input's level, of the chosen channels, while listening (its
         // room kept, so nothing moves).
