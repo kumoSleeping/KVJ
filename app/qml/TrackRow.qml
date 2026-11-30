@@ -84,7 +84,8 @@ Item {
 
     // The keys' line, the previews under it, the whole row at a glance
     // under them, the ruler.
-    readonly property int barHeight: 32
+    // The keys' line is the Timeline's now (one line for all).
+    readonly property int barHeight: 0
     // The previews take no room: they stand over the bar and what is above it.
     readonly property int previewHeight: 0
     readonly property int overviewHeight: 20
@@ -423,7 +424,7 @@ Item {
 
         RowLayout {
             id: bar
-            visible: !row.camera
+            visible: false
             width: parent.width
             height: row.barHeight
             spacing: 2
@@ -592,7 +593,7 @@ Item {
         // keys, kept clear of the time at the left.
         Row {
             id: middle
-            visible: !row.camera
+            visible: false
             readonly property real leftEnd: timeText.x + timeText.width + 12
             readonly property real rightStart: speedDown.x - 10
             x: Math.max(leftEnd, rightStart - width)

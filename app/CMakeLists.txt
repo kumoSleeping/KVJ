@@ -79,6 +79,7 @@ qt_add_qml_module(KVJ
         qml/icons/chevron-down.svg
         qml/icons/chevron-right.svg
         qml/icons/crosshair.svg
+        qml/icons/sliders.svg
         qml/icons/ear.svg
         qml/icons/ellipsis.svg
         qml/icons/camera-off.svg

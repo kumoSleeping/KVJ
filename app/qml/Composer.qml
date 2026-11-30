@@ -440,7 +440,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 120
-        color: Theme.bg
+        // Black round the picture, as on a screen; offstage layers wait on it.
+        color: "black"
         clip: true
 
         // The picture, in the middle of the board with a small margin round
@@ -451,17 +452,43 @@ ColumnLayout {
             readonly property real room: composer.room
             // As large as the board allows: the host makes the board the
             // picture's shape, this room round it.
-            readonly property real fitWidth: Math.max(1, Math.min(box.width - 2 * room, (box.height - 2 * room) * composer.aspect))
-            readonly property real fitHeight: fitWidth / Math.max(0.2, composer.aspect)
+            // Within a pixel or two of the board's edges it meets them
+            // exactly (no sliver of the ground along them).
+            readonly property real rawWidth: Math.max(1, Math.min(box.width - 2 * room, (box.height - 2 * room) * composer.aspect))
+            readonly property real fitWidth: box.width - 2 * room - rawWidth < 2 ? box.width - 2 * room : Math.round(rawWidth)
+            readonly property real fitHeight: {
+                const h = rawWidth / Math.max(0.2, composer.aspect)
+                return box.height - 2 * room - h < 2 ? box.height - 2 * room : Math.round(h)
+            }
             // Where it is at full size: in the middle of the board (the
             // window keeps the picture's shape, so against its edges).
             readonly property real fitX: (box.width - fitWidth) / 2
             readonly property real fitY: (box.height - fitHeight) / 2
             width: fitWidth * composer.zoom
-            height: width / Math.max(0.2, composer.aspect)
+            height: fitHeight * composer.zoom
             x: fitX + fitWidth * (1 - composer.zoom) / 2
             y: fitY + fitHeight * (1 - composer.zoom) / 2
             color: "black"
+        }
+        // The picture's edges, drawn where they do not meet the board's (the
+        // window's) own: a picture of exactly the window's shape shows none.
+        Repeater {
+            model: ["left", "right", "top", "bottom"]
+            Rectangle {
+                required property string modelData
+                readonly property bool across: modelData === "top" || modelData === "bottom"
+                readonly property bool meets: modelData === "left" ? screen.x <= 0.5
+                                            : modelData === "right" ? screen.x + screen.width >= box.width - 0.5
+                                            : modelData === "top" ? screen.y <= 0.5
+                                            : screen.y + screen.height >= box.height - 0.5
+                visible: !meets
+                z: 7
+                color: "#3d444d"
+                x: modelData === "right" ? screen.x + screen.width : modelData === "left" ? screen.x - 1 : screen.x
+                y: modelData === "bottom" ? screen.y + screen.height : modelData === "top" ? screen.y - 1 : screen.y
+                width: across ? screen.width : 1
+                height: across ? 1 : screen.height
+            }
         }
         // A layer being dragged in from its chip, as large as it will
         // land, while the pointer is over the board.
@@ -605,9 +632,8 @@ ColumnLayout {
             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
             // As wide as the picture, + 相机 past it; narrower (down to the
             // keys' own widths) when the line is short of room.
-            readonly property real wanted: screen.fitWidth + 12 + cameraKey.implicitWidth + wordsKey.implicitWidth + 8
-                                           + airKeys.implicitWidth + 12
-            width: parent ? parent.width : wanted
+            readonly property real wanted: implicitWidth
+            width: implicitWidth
             spacing: 8
             // The picture sources, a chip each: 画面 1 and 画面 2 (画面 1 alone
             // in 单轨) and the cameras taken in. Filled while on the picture
@@ -616,7 +642,8 @@ ColumnLayout {
             // where it is let go. A track with no video yet is faint and does
             // nothing; a camera's chip has a menu (right-click) to let it go.
             Repeater {
-                model: composer.sources
+                // Only the cameras: the track's layer comes up with 置顶.
+                model: (composer.sources || []).filter(s => s.id.startsWith("camera:"))
                 Rectangle {
                     id: chip
                     required property var modelData
@@ -701,7 +728,6 @@ ColumnLayout {
                     }
                 }
             }
-            Item { Layout.fillWidth: true }
             // —— 实时 or 确认后上屏, 撤回 and 上屏 ——
             // On the line of keys under the picture (the timeline's top line),
             // before the sound.
@@ -851,34 +877,27 @@ ColumnLayout {
                 ToolTip.text: (out ? "投屏中。" : "") + "投屏：屏幕、清晰度、帧率、全屏，打开或收起投屏"
                 icon.color: out ? Theme.danger : contentColor
             }
-            // A camera taken in comes onto the picture, at its lower right. Listed only while the menu is open (listing wakes
-            // the camera stack).
-            TextButton {
-                id: cameraKey
-                Layout.leftMargin: 4
-                flat: true
+            // ＋: a camera (onto the picture, at its lower right; listed only
+            // while its menu is open, listing wakes the camera stack) or
+            // words for the audience (danmaku, words in the middle, a text
+            // sticker, in a popover).
+            IconButton {
+                id: plusKey
                 iconName: "plus"
-                text: "相机"
-                leftPadding: 6
-                rightPadding: 8
-                onClicked: cameraMenu.popup(cameraKey, 0, cameraKey.height + 2)
-                ToolTip.visible: hovered && !cameraMenu.visible
-                ToolTip.delay: 600
-                ToolTip.text: "加一个相机画面，放在画面右下角"
-            }
-            // Words for the audience: danmaku, words in the middle, a text
-            // sticker; in a popover from its key.
-            TextButton {
-                id: wordsKey
-                flat: !wordsPop.visible
-                iconName: "message-square"
-                text: "文字"
-                leftPadding: 6
-                rightPadding: 8
-                onClicked: wordsPop.visible ? wordsPop.close() : wordsPop.open()
-                ToolTip.visible: hovered && !wordsPop.visible
-                ToolTip.delay: 600
-                ToolTip.text: "弹幕、居中文字、文字贴图"
+                active: wordsPop.visible || plusMenu.visible || cameraMenu.visible
+                tip: "加相机画面，或弹幕、居中文字、文字贴图"
+                onClicked: plusMenu.popup(plusKey, 0, -plusMenu.implicitHeight - 4)
+                PopMenu {
+                    id: plusMenu
+                    PopAction {
+                        text: "相机"
+                        onTriggered: Qt.callLater(() => cameraMenu.popup(plusKey, 0, -cameraMenu.implicitHeight - 4))
+                    }
+                    PopAction {
+                        text: "文字"
+                        onTriggered: Qt.callLater(() => wordsPop.open())
+                    }
+                }
                 Popup {
                     id: wordsPop
                     y: -height - 6

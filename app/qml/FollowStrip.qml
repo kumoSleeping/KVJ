@@ -5,14 +5,13 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import KVJ
 
-// 声学追踪, a line of its own on the timeline (it fills `barHost`): 关闭 |
-// 监听 | 跟随, one key of three (Modes), and right beside it everything that
-// sets it: the input with its channels (a device with more than two lists
-// each pair), 现场模式, 刷新, 画面偏移 (dragged or wheeled), then its two
-// helpers, 对速 and 跳转, each a key that pauses or resumes it (ink while it
-// works, its state in its tip); then the input's level, what it found (the
-// title, or the phase), how fast it hears the music, and 跳至此处 (the
-// crosshair). It has no picture: where the music is heard is a preview over
+// 声学追踪, in the middle of the timeline's one line (it fills `barHost`):
+// 关闭 | 监听 | 跟随, one key of three (Modes); ⚙ beside it, a popover of
+// what sets it (the input with its channels, a device with more than two
+// listing each pair; 现场模式; 刷新; 画面偏移, dragged or wheeled; its two
+// helpers, 对速 and 跳转, each a key that pauses or resumes it); 跳至此处
+// (the crosshair); then the input's level, what it found (the title, or
+// the phase) and how fast it hears the music. It has no picture: where the music is heard is a preview over
 // the timeline (TrackRow); the one picture is the board's.
 //
 // API
@@ -99,7 +98,7 @@ Item {
         // the music is shows over the timeline, the picture stays the
         // player's); following (the picture goes with the music).
         Modes {
-            Layout.preferredWidth: 204
+            Layout.preferredWidth: 186
             Layout.alignment: Qt.AlignVCenter
             mode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
             canStart: root.canStart
@@ -116,67 +115,40 @@ Item {
                 }
             }
         }
-        Item { implicitWidth: 2 }
-        // What it listens to: chosen before it starts.
-        Select {
-            id: deviceBox
-            Layout.preferredWidth: 180
-            Layout.minimumWidth: 90
-            Layout.fillWidth: false
-            implicitHeight: 26
-            font.pixelSize: Theme.sizeXs
-            enabled: !root.running
-            model: root.inputs.map(o => o.label)
-            ToolTip.visible: hovered && !down
-            ToolTip.delay: 600
-            ToolTip.text: "声音输入" + (root.input ? "：" + root.input.label : "") + "\n多于两个声道的设备，每对声道单列一项"
-        }
-        Chip {
-            text: "现场"
-            on: root.roomMode
-            enabled: !root.running
-            tip: "现场模式：麦克风听现场，在混响里也能跟上。选麦克风时自动打开；电脑内录时关闭"
-            onClicked: root.roomMode = !root.roomMode
+        // ⚙: what sets it, in a popover. A dot on it while following has
+        // one helper paused.
+        IconButton {
+            id: gearKey
+            implicitWidth: 28
+            implicitHeight: 28
+            iconName: "sliders"
+            iconSize: 15
+            active: settings.visible
+            tip: "声音输入、现场模式、画面偏移、对速和跳转"
+            onClicked: settings.visible ? settings.close() : settings.open()
+            Rectangle {
+                visible: root.following && !!root.app && root.app.aiLeads && (root.app.tempoPaused || root.app.jumpPaused)
+                x: parent.width - 9
+                y: 3
+                width: 7
+                height: 7
+                radius: 3.5
+                color: Theme.warn
+            }
         }
         IconButton {
-            implicitWidth: 24
-            implicitHeight: 24
-            iconName: "refresh"
-            iconSize: 13
-            tip: "刷新设备"
-            enabled: !root.running && !Engine.busy
-            onClicked: Engine.refreshDevices()
+            implicitWidth: 26
+            implicitHeight: 26
+            iconName: "crosshair"
+            iconSize: 14
+            tip: "跳至此处：播放器跳到声学追踪判断的位置（也可点时间线上的监听预览）"
+            enabled: !!root.match && !!root.app && root.app.manualSeek
+            onClicked: root.app.jumpToMatch()
         }
-        OffsetKey { owner: root }
-        // The two helpers: ink while each works.
-        Chip {
-            readonly property bool works: root.following && !root.app.tempoPaused
-            text: works && root.match ? "对速 " + root.percent(root.app.shownTempo) : "对速"
-            on: works
-            enabled: root.following
-            tip: !root.following ? "对速：画面速度跟着音乐走（监听后可用）"
-                 : root.app.tempoPaused ? "对速已暂停：速度归播放器（点一下继续）"
-                 : (root.app.musicAway ? "音乐不在画面这里，速度保持不动" : "跟着音乐调速")
-                   + (root.match ? " · 把握 " + Math.round(root.match.rate_confidence * 100) + "%" : "")
-                   + "（点一下暂停，速度交给播放器；双击回原速）"
-            onClicked: root.app.tempoPaused = !root.app.tempoPaused
-            onDoubleClicked: root.app.resetTempo()
-        }
-        Chip {
-            readonly property bool works: root.following && !root.app.jumpPaused
-            text: "跳转"
-            on: works
-            enabled: root.following
-            tip: !root.following ? "跳转：画面离音乐超过 2.5 秒或换了素材时，移到音乐所在的位置（监听后可用）"
-                 : root.app.jumpPaused ? "跳转已暂停：播放和跳转归播放器（点一下继续）"
-                 : "偏离超过 2.5 秒或换了素材时，画面移到音乐所在的位置（点一下暂停）"
-            onClicked: root.app.jumpPaused = !root.app.jumpPaused
-        }
-        Item { implicitWidth: 4 }
         // The input's level, of the chosen channels, while listening (its
         // room kept, so nothing moves).
         Rectangle {
-            Layout.preferredWidth: 36
+            Layout.preferredWidth: 32
             Layout.preferredHeight: 3
             Layout.alignment: Qt.AlignVCenter
             radius: 1.5
@@ -225,14 +197,94 @@ Item {
             font.features: { "tnum": 1 }
             color: Theme.muted
         }
-        IconButton {
-            implicitWidth: 24
-            implicitHeight: 24
-            iconName: "crosshair"
-            iconSize: 14
-            tip: "跳至此处：播放器跳到声学追踪判断的位置（也可点时间线上的监听预览）"
-            enabled: !!root.match && !!root.app && root.app.manualSeek
-            onClicked: root.app.jumpToMatch()
+    }
+
+    // What sets it: the input with its channels, 现场模式 and 刷新; 画面偏移;
+    // 对速 and 跳转, each a key that pauses or resumes it (ink while it works).
+    Popup {
+        id: settings
+        parent: gearKey
+        y: -height - 6
+        width: 340
+        padding: 12
+        margins: 8
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        background: Rectangle {
+            radius: Theme.radiusLg
+            color: Theme.raised
+            border.width: 1
+            border.color: Theme.line
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Select {
+                    id: deviceBox
+                    Layout.fillWidth: true
+                    implicitHeight: 26
+                    font.pixelSize: Theme.sizeXs
+                    enabled: !root.running
+                    model: root.inputs.map(o => o.label)
+                    ToolTip.visible: hovered && !down
+                    ToolTip.delay: 600
+                    ToolTip.text: "声音输入" + (root.input ? "：" + root.input.label : "") + "\n多于两个声道的设备，每对声道单列一项"
+                }
+                Chip {
+                    text: "现场"
+                    on: root.roomMode
+                    enabled: !root.running
+                    tip: "现场模式：麦克风听现场，在混响里也能跟上。选麦克风时自动打开；电脑内录时关闭"
+                    onClicked: root.roomMode = !root.roomMode
+                }
+                IconButton {
+                    implicitWidth: 24
+                    implicitHeight: 24
+                    iconName: "refresh"
+                    iconSize: 13
+                    tip: "刷新设备"
+                    enabled: !root.running && !Engine.busy
+                    onClicked: Engine.refreshDevices()
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Caption {
+                    Layout.fillWidth: true
+                    text: "画面偏移"
+                }
+                OffsetKey { owner: root }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Chip {
+                    readonly property bool works: root.following && !root.app.tempoPaused
+                    text: works && root.match ? "对速 " + root.percent(root.app.shownTempo) : "对速"
+                    on: works
+                    enabled: root.following
+                    tip: !root.following ? "对速：画面速度跟着音乐走（监听后可用）"
+                         : root.app.tempoPaused ? "对速已暂停：速度归播放器（点一下继续）"
+                         : (root.app.musicAway ? "音乐不在画面这里，速度保持不动" : "跟着音乐调速")
+                           + (root.match ? " · 把握 " + Math.round(root.match.rate_confidence * 100) + "%" : "")
+                           + "（点一下暂停，速度交给播放器；双击回原速）"
+                    onClicked: root.app.tempoPaused = !root.app.tempoPaused
+                    onDoubleClicked: root.app.resetTempo()
+                }
+                Chip {
+                    readonly property bool works: root.following && !root.app.jumpPaused
+                    text: "跳转"
+                    on: works
+                    enabled: root.following
+                    tip: !root.following ? "跳转：画面离音乐超过 2.5 秒或换了素材时，移到音乐所在的位置（监听后可用）"
+                         : root.app.jumpPaused ? "跳转已暂停：播放和跳转归播放器（点一下继续）"
+                         : "偏离超过 2.5 秒或换了素材时，画面移到音乐所在的位置（点一下暂停）"
+                    onClicked: root.app.jumpPaused = !root.app.jumpPaused
+                }
+                Item { Layout.fillWidth: true }
+            }
         }
     }
 

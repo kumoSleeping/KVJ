@@ -11,7 +11,8 @@ import KVJ
 // dark look. (No name: the window is KVJ.)
 Rectangle {
     id: top
-    color: Theme.raised
+    // Dark blue, so it is told from the picture it floats over.
+    color: Theme.dark ? "#0b2447" : "#cfe0f5"
 
     // Room the window's keys take at the left, and the system title bar's
     // height, when the bar stands in for it.
