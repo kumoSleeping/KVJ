@@ -269,16 +269,38 @@ impl Engine {
     /// (`_revision`): an edit names its entries by id and is checked against
     /// the current Set, so two quick edits, or an on/off between them, no
     /// longer turn the second away.
+    ///
+    /// Allowed while following, except deleting the Set it follows: an entry
+    /// placed then is indexed beside it (`placed`), one removed is no longer
+    /// followed (it joins `off`).
     pub fn edit(&self, _revision: u64, edit: Edit) -> Result<Document> {
         let _gate = self.gate.lock().unwrap();
-        if self.running() {
-            bail!("请先停止跟随再编辑 Set");
+        let following = self.running().then(|| self.view.lock().unwrap().set_id.clone());
+        let mine = |id: &str| following.as_deref() == Some(id);
+        if let Edit::Delete { set_id } = &edit {
+            if mine(set_id) {
+                bail!("正在跟随这个 Set，不能删除");
+            }
         }
+        let removed = match &edit {
+            Edit::Remove { set_id, entry_id } if mine(set_id) => Some(entry_id.clone()),
+            _ => None,
+        };
+        let placed = match &edit {
+            Edit::Place { set_id, .. } | Edit::Track { set_id, .. } => mine(set_id),
+            _ => false,
+        };
         let document = self.with_store(|s| {
             let mut next = s.doc.clone();
             next.edit(edit)?;
             s.commit(next)
         })?;
+        if let Some(id) = removed {
+            self.off.lock().unwrap().insert(id);
+        }
+        if placed {
+            self.placed.store(true, Ordering::Relaxed);
+        }
         self.invalidate_prepared();
         Ok(document)
     }
@@ -313,12 +335,11 @@ impl Engine {
     /// in the Set, to be placed later.
     /// Added to the Set as it is then, like `edit`, whatever revision the
     /// caller last saw.
+    /// Allowed while following: what is placed then is indexed beside it.
     pub fn import(&self, set_id: &str, _revision: u64, paths: &[String], track: u8, placed: bool) -> Result<Document> {
         anyhow::ensure!(track <= document::LAST_TRACK, "轨道不存在");
         let _gate = self.gate.lock().unwrap();
-        if self.running() {
-            bail!("请先停止跟随再导入素材");
-        }
+        let following = self.running() && self.view.lock().unwrap().set_id == set_id;
         self.with_store(|s| s.doc.set_mut(set_id).map(|_| ()))?;
         let mut files = vec![];
         let mut pending: Vec<PathBuf> = paths.iter().rev().map(PathBuf::from).collect();
@@ -371,6 +392,9 @@ impl Engine {
             set.entries.extend(entries);
             s.commit(next)
         })?;
+        if following && placed {
+            self.placed.store(true, Ordering::Relaxed);
+        }
         self.invalidate_prepared();
         Ok(document)
     }

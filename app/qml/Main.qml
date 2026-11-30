@@ -96,7 +96,8 @@ ApplicationWindow {
     readonly property var devices: Engine.devices
     readonly property var device: strip.device
     // Adding never waits for a Set: the first files make "Set 1".
-    readonly property bool editable: !running && !Engine.importing
+    // Following runs on: what is placed meanwhile is indexed beside it.
+    readonly property bool editable: !Engine.importing
     // A recording input (a microphone) hears the room: 现场模式 starts on for it
     // and off for captured audio; the operator may switch it either way.
     readonly property bool microphone: !!device && device.kind === "input"
@@ -195,6 +196,8 @@ ApplicationWindow {
     // again, once the player has taken the picture over.
     onAiLeadsChanged: if (!aiLeads) Qt.callLater(giveTempoBack)
     onEntriesChanged: {
+        if (app.exchanging)
+            Qt.callLater(app.finishExchange)
         Qt.callLater(app.switchAfterReplace)
         cue()
     }
@@ -536,11 +539,8 @@ ApplicationWindow {
     }
     // Dropped from the drawer (or the Finder) onto a track: what was on it
     // goes back to the library and the drop takes its place, as a record put
-    // on a deck. Not while following runs on that track (it would lose its
-    // material).
+    // on a deck; while following too (what is placed is indexed beside it).
     function replaceOn(ids, track) {
-        if (app.running && app.followTrack === track)
-            return app.placeOn(ids, track)
         const gone = app.placedOn(track).map(e => e.id).filter(id => ids.indexOf(id) < 0)
         if (gone.length && app.currentSet)
             app.takeOffTrack(app.currentSet, gone)
@@ -580,6 +580,46 @@ ApplicationWindow {
         if (gone.length && app.currentSet)
             app.takeOffTrack(app.currentSet, gone)
         app.addUrls(urls, track)
+    }
+    // An entry on the track exchanged for another file, in its place: the
+    // file comes in after the track's last entry, is moved where the entry
+    // was once the engine has it, and the entry goes back to the library.
+    property var exchanging: null  // { set, old, url, track }
+    function replaceEntry(id, url) {
+        const set = app.sets.find(set => set.entries.some(e => e.id === id))
+        const old = set ? set.entries.find(e => e.id === id) : null
+        if (!old || !/\.(mp4|m4v|mkv|mov|webm)$/i.test(String(url)))
+            return
+        app.exchanging = { set: set.id, old: id, url: String(url), track: old.track || 0 }
+        app.dropFilesOn([String(url)], old.track || 0, true)
+        Qt.callLater(app.finishExchange)
+    }
+    function finishExchange() {
+        const w = app.exchanging
+        if (!w)
+            return
+        const fresh = app.placedOn(w.track).find(e => e.id !== w.old && String(Engine.fileUrl(e.path)) === w.url)
+        if (!fresh)
+            return
+        app.exchanging = null
+        Engine.moveEntry(w.set, fresh.id, w.old)
+        app.takeOff(w.old)
+    }
+    // An entry one place earlier (-1) or later (+1) on its track.
+    function moveEntryBy(id, step) {
+        const set = app.sets.find(set => set.entries.some(e => e.id === id))
+        if (!set)
+            return
+        const e = set.entries.find(e => e.id === id)
+        const line = app.placedOn(e.track || 0)
+        const at = line.findIndex(x => x.id === id)
+        const to = at + step
+        if (at < 0 || to < 0 || to >= line.length)
+            return
+        // Before the one now at `to` (moving left), or before the one after it
+        // (moving right; none: to the end).
+        const before = step < 0 ? line[to].id : (to + 1 < line.length ? line[to + 1].id : "")
+        Engine.moveEntry(set.id, id, before)
     }
     // Back to the library only.
     function takeOff(id) {
@@ -641,8 +681,6 @@ ApplicationWindow {
                 fresh.push(u)
         }
         if (!append) {
-            if (app.running && app.followTrack === track)
-                return app.dropFilesOn(urls, track, true)
             const gone = app.placedOn(track).map(e => e.id).filter(id => known.indexOf(id) < 0)
             if (gone.length && app.currentSet)
                 app.takeOffTrack(app.currentSet, gone)

@@ -6,10 +6,10 @@ import QtQuick.Layouts
 import KVJ
 
 // 声学追踪, in the middle of the timeline's one line (it fills `barHost`):
-// 关闭 | 监听 | 跟随, one key of three (Modes); ⚙ beside it, a popover of
-// what sets it (the input with its channels, a device with more than two
-// listing each pair; 现场模式; 刷新; 画面偏移, dragged or wheeled; its two
-// helpers, 对速 and 跳转, each a key that pauses or resumes it); 跳至此处
+// 关闭 | 监听 | 跟随, one key of three (Modes): 监听 and 跟随 open a popover
+// that asks again, with what they start with (the input with its channels, a
+// device with more than two listing each pair; 现场模式; 刷新; 画面偏移,
+// dragged or wheeled; for 跟随 its two helpers, 对速 and 跳转); 跳至此处
 // (the crosshair); then the input's level, what it found (the title, or
 // the phase) and how fast it hears the music. It has no picture: where the music is heard is a preview over
 // the timeline (TrackRow); the one picture is the board's.
@@ -102,38 +102,12 @@ Item {
             Layout.alignment: Qt.AlignVCenter
             mode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
             canStart: root.canStart
+            // 关闭 at once; 监听 and 跟随 only after their popover's 开始.
             onChosen: m => {
-                if (m === 0) {
+                if (m === 0)
                     Engine.stop()
-                } else if (m === 1) {
-                    if (!root.following)
-                        root.app.listen()
-                    else
-                        root.app.tempoPaused = root.app.jumpPaused = true
-                } else {
-                    root.app.follow()
-                }
-            }
-        }
-        // ⚙: what sets it, in a popover. A dot on it while following has
-        // one helper paused.
-        IconButton {
-            id: gearKey
-            implicitWidth: 28
-            implicitHeight: 28
-            iconName: "sliders"
-            iconSize: 15
-            active: settings.visible
-            tip: "声音输入、现场模式、画面偏移、对速和跳转"
-            onClicked: settings.visible ? settings.close() : settings.open()
-            Rectangle {
-                visible: root.following && !!root.app && root.app.aiLeads && (root.app.tempoPaused || root.app.jumpPaused)
-                x: parent.width - 9
-                y: 3
-                width: 7
-                height: 7
-                radius: 3.5
-                color: Theme.warn
+                else
+                    confirm.ask(m)
             }
         }
         IconButton {
@@ -199,16 +173,41 @@ Item {
         }
     }
 
-    // What sets it: the input with its channels, 现场模式 and 刷新; 画面偏移;
-    // 对速 and 跳转, each a key that pauses or resumes it (ink while it works).
+    // 监听 or 跟随 asked again, with what it starts with: the input with its
+    // channels, 现场模式 and 刷新 (chosen before it listens), 画面偏移, and for
+    // 跟随 its two helpers, 对速 and 跳转 (both on unless one is turned off
+    // here). Nothing changes until 开始.
     Popup {
-        id: settings
-        parent: gearKey
-        y: -height - 6
-        width: 340
-        padding: 12
+        id: confirm
+        property int mode: 1
+        property bool tempoOn: true
+        property bool jumpOn: true
+        function ask(m) {
+            mode = m
+            tempoOn = !root.following || !root.app.aiLeads || !root.app.tempoPaused
+            jumpOn = !root.following || !root.app.aiLeads || !root.app.jumpPaused
+            open()
+        }
+        function go() {
+            if (mode === 1) {
+                if (!root.following)
+                    root.app.listen()
+                else
+                    root.app.tempoPaused = root.app.jumpPaused = true
+            } else {
+                root.app.follow()
+                root.app.tempoPaused = !tempoOn
+                root.app.jumpPaused = !jumpOn
+            }
+            close()
+        }
+        parent: root
+        y: -height - 8
+        width: 360
+        padding: 14
         margins: 8
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle {
             radius: Theme.radiusLg
             color: Theme.raised
@@ -217,6 +216,20 @@ Item {
         }
         contentItem: ColumnLayout {
             spacing: 10
+            Text {
+                text: confirm.mode === 1 ? "开始监听" : "开始跟随"
+                font.pixelSize: Theme.size
+                font.weight: Font.DemiBold
+                color: Theme.text
+            }
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: confirm.mode === 1 ? "听音乐、判断位置，画面仍归播放器；听到的位置显示在时间线上，点一下渐变过去。"
+                                         : "画面跟着音乐走：对速让速度跟上，跳转在偏离超过 2.5 秒或换了素材时把画面移过去。"
+                font.pixelSize: Theme.sizeXs
+                color: Theme.muted
+            }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
@@ -229,7 +242,7 @@ Item {
                     model: root.inputs.map(o => o.label)
                     ToolTip.visible: hovered && !down
                     ToolTip.delay: 600
-                    ToolTip.text: "声音输入" + (root.input ? "：" + root.input.label : "") + "\n多于两个声道的设备，每对声道单列一项"
+                    ToolTip.text: root.running ? "正在听：先关闭才能换输入" : "声音输入" + (root.input ? "：" + root.input.label : "") + "\n多于两个声道的设备，每对声道单列一项"
                 }
                 Chip {
                     text: "现场"
@@ -258,32 +271,39 @@ Item {
                 OffsetKey { owner: root }
             }
             RowLayout {
+                visible: confirm.mode === 2
                 Layout.fillWidth: true
                 spacing: 6
                 Chip {
-                    readonly property bool works: root.following && !root.app.tempoPaused
-                    text: works && root.match ? "对速 " + root.percent(root.app.shownTempo) : "对速"
-                    on: works
-                    enabled: root.following
-                    tip: !root.following ? "对速：画面速度跟着音乐走（监听后可用）"
-                         : root.app.tempoPaused ? "对速已暂停：速度归播放器（点一下继续）"
-                         : (root.app.musicAway ? "音乐不在画面这里，速度保持不动" : "跟着音乐调速")
-                           + (root.match ? " · 把握 " + Math.round(root.match.rate_confidence * 100) + "%" : "")
-                           + "（点一下暂停，速度交给播放器；双击回原速）"
-                    onClicked: root.app.tempoPaused = !root.app.tempoPaused
-                    onDoubleClicked: root.app.resetTempo()
+                    text: "对速"
+                    on: confirm.tempoOn
+                    tip: "对速：画面速度跟着音乐走（关掉则速度归播放器）"
+                    onClicked: confirm.tempoOn = !confirm.tempoOn
                 }
                 Chip {
-                    readonly property bool works: root.following && !root.app.jumpPaused
                     text: "跳转"
-                    on: works
-                    enabled: root.following
-                    tip: !root.following ? "跳转：画面离音乐超过 2.5 秒或换了素材时，移到音乐所在的位置（监听后可用）"
-                         : root.app.jumpPaused ? "跳转已暂停：播放和跳转归播放器（点一下继续）"
-                         : "偏离超过 2.5 秒或换了素材时，画面移到音乐所在的位置（点一下暂停）"
-                    onClicked: root.app.jumpPaused = !root.app.jumpPaused
+                    on: confirm.jumpOn
+                    tip: "跳转：偏离超过 2.5 秒或换了素材时，画面移到音乐所在的位置（关掉则播放和跳转归播放器）"
+                    onClicked: confirm.jumpOn = !confirm.jumpOn
                 }
                 Item { Layout.fillWidth: true }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                spacing: 6
+                Item { Layout.fillWidth: true }
+                TextButton {
+                    flat: true
+                    text: "取消"
+                    onClicked: confirm.close()
+                }
+                TextButton {
+                    primary: true
+                    text: confirm.mode === 1 ? "开始监听" : "开始跟随"
+                    enabled: (root.following || root.canStart) && (confirm.mode === 1 || confirm.tempoOn || confirm.jumpOn)
+                    onClicked: confirm.go()
+                }
             }
         }
     }

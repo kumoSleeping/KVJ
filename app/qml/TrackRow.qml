@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Shapes
 import KVJ
@@ -405,8 +406,8 @@ Item {
         PopMenu {
             id: trackMenu
             PopAction {
-                enabled: !row.view.running && row.clips.length > 0
-                text: row.view.running ? "清空轨道（先停止监听）" : "清空轨道（素材回到媒体库）"
+                enabled: row.clips.length > 0
+                text: "清空轨道（素材回到媒体库）"
                 risky: true
                 onTriggered: row.view.clearTrack(row.track)
             }
@@ -1235,7 +1236,7 @@ Item {
                     if (mouse.button === Qt.RightButton) {
                         const c = clipAt(mouse.x)
                         if (c) {
-                            pieceMenu.entryId = c.entry.id
+                            pieceMenu.piece = c
                             pieceMenu.popup()
                         } else {
                             header.openMenu(laneArea, mouse.x, mouse.y)
@@ -1250,13 +1251,64 @@ Item {
                 }
                 onWheel: wheel => row.scroll(wheel, wheel.x)
             }
+            // An entry's menu (a right click on it): play it from its start,
+            // exchange it for another file in its place, move it a place,
+            // analyse it ahead, show its folder, take it off the track.
             PopMenu {
                 id: pieceMenu
-                property string entryId: ""
+                property var piece: null
+                readonly property var entry: piece ? piece.entry : null
+                readonly property int at: piece ? row.clips.indexOf(piece) : -1
+                readonly property var app: row.view.player
+                PopAction {
+                    text: "从头播放这段"
+                    enabled: row.canSeek && !!pieceMenu.piece
+                    onTriggered: row.playAtTime(pieceMenu.piece.start)
+                }
+                PopAction {
+                    text: "换成其它视频…"
+                    enabled: !!pieceMenu.entry
+                    onTriggered: {
+                        exchangeDialog.entryId = pieceMenu.entry.id
+                        exchangeDialog.open()
+                    }
+                }
+                PopAction {
+                    text: "往前挪"
+                    enabled: pieceMenu.at > 0
+                    onTriggered: pieceMenu.app.moveEntryBy(pieceMenu.entry.id, -1)
+                }
+                PopAction {
+                    text: "往后挪"
+                    enabled: pieceMenu.at >= 0 && pieceMenu.at < row.clips.length - 1
+                    onTriggered: pieceMenu.app.moveEntryBy(pieceMenu.entry.id, 1)
+                }
+                PopAction {
+                    text: "提前分析这个视频"
+                    enabled: !!pieceMenu.entry && !pieceMenu.entry.silent
+                    onTriggered: Engine.analyse([Engine.fileUrl(pieceMenu.entry.path)])
+                }
+                PopAction {
+                    text: "打开所在文件夹"
+                    enabled: !!pieceMenu.entry
+                    onTriggered: {
+                        const path = pieceMenu.entry.path
+                        Qt.openUrlExternally(Engine.fileUrl(path.substring(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")))))
+                    }
+                }
                 PopAction {
                     text: "移出轨道"
-                    onTriggered: row.view.removeEntry(pieceMenu.entryId)
+                    risky: true
+                    enabled: !!pieceMenu.entry
+                    onTriggered: row.view.removeEntry(pieceMenu.entry.id)
                 }
+            }
+            FileDialog {
+                id: exchangeDialog
+                property string entryId: ""
+                title: "换成哪个视频"
+                nameFilters: ["视频 (*.mp4 *.m4v *.mkv *.mov *.webm)"]
+                onAccepted: row.view.player.replaceEntry(entryId, selectedFile)
             }
             PinchHandler {
                 target: null
