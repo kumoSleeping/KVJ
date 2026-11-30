@@ -5,15 +5,17 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import KVJ
 
-// 声学追踪, as a narrow column at the window's right. Top to bottom: its name
-// and the input's level; 关闭 | 监听 | 跟随, one key of three (Modes); what it
-// found (the title, or the phase) and how fast it hears the music; 跳至此处
-// (the crosshair) and 画面偏移 (dragged or wheeled); the input with its
-// channels (a device with more than two lists each pair), 现场模式 and 刷新,
-// these two shown folded or not; at the foot the two helpers in full
-// (Assistants): the speed and the jump threshold, each paused or resumed on
-// its own. It has no picture: where the music is heard is a preview over the
-// timeline (TrackRow), the one picture is the board's.
+// 声学追踪, in two places. On the timeline's track bar (barHost): 关闭 |
+// 监听 | 跟随, one key of three (Modes), the input's level, what it found
+// (the title, or the phase) and how fast it hears the music, and 跳至此处
+// (the crosshair). As a column at the window's right, when the window has
+// room for it beside the picture: its name, the input with its channels (a
+// device with more than two lists each pair), 现场模式 and 刷新, 画面偏移
+// (dragged or wheeled), and the two helpers in full (Assistants): the speed
+// and the jump threshold, each paused or resumed on its own. Without that
+// room (`compact`, set by the host) the column is not shown and all of it
+// opens from ⋯ on the track bar. It has no picture: where the music is heard
+// is a preview over the timeline (TrackRow); the one picture is the board's.
 //
 // API
 //   app            the window (Main.qml's `app`): read following, match,
@@ -25,8 +27,8 @@ import KVJ
 //                  refreshDevices(), clearError().
 //   entries        the Set's entries (default app.entries): whether the
 //                  track has sound to follow
-//   rowHeight      no longer used (the card fills the row it stands in);
-//                  kept so a host that still sets it does not break
+//   barHost        where the keys go on the timeline
+//   compact        no room at the right: the settings open from ⋯
 //   device         the chosen input (devices[deviceIndex]), deviceIndex
 //   channel        the first channel of the chosen pair (0, 2, …)
 //   roomMode       现场模式: on for a microphone, either way by hand
@@ -39,7 +41,6 @@ Card {
 
     property var app: null
     property var entries: app ? app.entries : []
-    property real rowHeight: 120
     readonly property var devices: app ? app.devices : []
     // What the input key offers: each device once, or, with more than two
     // channels, once for each pair of them: { device (its index), channel
@@ -81,16 +82,13 @@ Card {
         offsetMs = Math.max(-400, Math.min(400, Math.round(ms / 10) * 10))
     }
 
-    implicitWidth: 228
-    // One block, as tall as what it holds; `compact` (set by the host when
-    // the column is short of room) folds what is under the keys into ⋯.
+    implicitWidth: 240
     implicitHeight: column.implicitHeight
+    // The timeline's place for the keys (关闭 | 监听 | 跟随 and what it hears).
+    property Item barHost: null
+    // Set by the host: no room for this column at the right, so it is not
+    // shown and its settings fold into ⋯ on the timeline.
     property bool compact: false
-    // How tall it is unfolded, folded or not (from its parts, so that
-    // folding does not change it).
-    readonly property real fullHeight: headRow.implicitHeight + modeRow.implicitHeight + statusRow.implicitHeight
-                                       + keysRow.implicitHeight + choice.implicitHeight + details.implicitHeight
-                                       + 5 * column.spacing
 
     Settings {
         category: "follow"
@@ -100,45 +98,22 @@ Card {
         property alias offset: root.offsetMs
     }
 
-    ColumnLayout {
-        id: column
-        anchors.fill: parent
-        spacing: 5
-
-        // Its name, and how loud the input is while it listens.
-        RowLayout {
-            id: headRow
-            Layout.fillWidth: true
-            spacing: 6
-            Heading {
-                text: "声学追踪"
-            }
-            Item { Layout.fillWidth: true }
-            // The input's level, of the chosen channels, while listening
-            // (its room kept, so nothing moves).
-            Rectangle {
-                Layout.preferredWidth: 64
-                Layout.preferredHeight: 3
-                radius: 1.5
-                color: Theme.line
-                opacity: root.following ? 1 : 0
-                Rectangle {
-                    readonly property real db: root.following && root.view.input && root.view.input.rms_dbfs !== null ? root.view.input.rms_dbfs : -70
-                    width: parent.width * Math.max(0, Math.min(1, (db + 70) / 70))
-                    height: parent.height
-                    radius: 1.5
-                    color: Theme.text
-                    Behavior on width { NumberAnimation { duration: 120 } }
-                }
-            }
-        }
-
+    // —— On the track's bar (barHost, the timeline's): 关闭 | 监听 | 跟随,
+    // the input's level, what it found and how fast it hears the music,
+    // 跳至此处, and (folded, no room at the right) ⋯ for the rest ——
+    RowLayout {
+        id: bar
+        parent: root.barHost
+        visible: !!parent
+        anchors.fill: parent ? parent : undefined
+        spacing: 8
         // 关闭 | 监听 | 跟随, one key of three: off; listening only (where
         // the music is shows over the timeline, the picture stays the
         // player's); following (the picture goes with the music).
         Modes {
             id: modeRow
-            Layout.fillWidth: true
+            Layout.preferredWidth: 216
+            Layout.alignment: Qt.AlignVCenter
             mode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
             canStart: root.canStart
             onChosen: m => {
@@ -154,140 +129,135 @@ Card {
                 }
             }
         }
-
-        // What following found and how fast it hears the music.
-        RowLayout {
-            id: statusRow
-            Layout.fillWidth: true
-            Layout.preferredHeight: 18
-            spacing: 4
-            Text {
-                id: status
-                Layout.fillWidth: true
-                readonly property bool warn: Engine.error.length > 0
-                text: Engine.error.length > 0 ? Engine.error
-                      : root.match ? root.match.entry.title
-                      : root.following ? root.app.phaseText(root.app.phase) : ""
-                font.pixelSize: Theme.sizeXs
-                font.weight: Font.DemiBold
-                color: warn ? Theme.warn : root.match ? Theme.text : Theme.muted
-                elide: Text.ElideRight
-                MouseArea {
-                    id: statusArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: status.warn ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: if (Engine.error.length > 0) Engine.clearError()
-                }
-                ToolTip.visible: statusArea.containsMouse && status.text.length > 0
-                ToolTip.delay: 600
-                ToolTip.text: Engine.error.length > 0 ? Engine.error + "\n（点一下清除）"
-                              : root.match ? (root.app.followPaused ? "只监听" : "跟随中") + " · " + root.match.entry.title + " · "
-                                             + root.app.clock(root.match.position, true)
-                              : root.following ? root.app.phaseText(root.app.phase) : ""
-            }
-            Text {
-                visible: !!root.match
-                text: root.match ? "×" + root.match.rate.toFixed(3) : ""
-                font.pixelSize: Theme.sizeXs
-                font.features: { "tnum": 1 }
-                color: Theme.muted
+        // The input's level, of the chosen channels, while listening (its
+        // room kept, so nothing moves).
+        Rectangle {
+            Layout.preferredWidth: 40
+            Layout.preferredHeight: 3
+            Layout.alignment: Qt.AlignVCenter
+            radius: 1.5
+            color: Theme.line
+            opacity: root.following ? 1 : 0
+            Rectangle {
+                readonly property real db: root.following && root.view.input && root.view.input.rms_dbfs !== null ? root.view.input.rms_dbfs : -70
+                width: parent.width * Math.max(0, Math.min(1, (db + 70) / 70))
+                height: parent.height
+                radius: 1.5
+                color: Theme.text
+                Behavior on width { NumberAnimation { duration: 120 } }
             }
         }
-
-        // Go there once; the picture's offset.
-        RowLayout {
-            id: keysRow
+        Text {
+            id: status
             Layout.fillWidth: true
-            spacing: 2
-            IconButton {
-                implicitWidth: 28
-                implicitHeight: 28
-                iconName: "crosshair"
-                tip: "跳至此处：播放器跳到声学追踪判断的位置（也可点时间线上的监听预览）"
-                enabled: !!root.match && !!root.app && root.app.manualSeek
-                onClicked: root.app.jumpToMatch()
+            Layout.minimumWidth: 0
+            readonly property bool warn: Engine.error.length > 0
+            text: Engine.error.length > 0 ? Engine.error
+                  : root.match ? root.match.entry.title
+                  : root.following ? root.app.phaseText(root.app.phase) : ""
+            font.pixelSize: Theme.sizeXs
+            font.weight: Font.DemiBold
+            color: warn ? Theme.warn : root.match ? Theme.text : Theme.muted
+            elide: Text.ElideRight
+            MouseArea {
+                id: statusArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: status.warn ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: if (Engine.error.length > 0) Engine.clearError()
             }
-            Item { Layout.fillWidth: true }
-            // Folded (the column short of room): the rest in a popover.
-            IconButton {
-                id: moreKey
-                visible: root.compact
-                implicitWidth: 28
-                implicitHeight: 28
-                iconName: "ellipsis"
-                active: more.visible
-                tip: "画面偏移、对速和跳转"
-                onClicked: more.visible ? more.close() : more.open()
-            }
-            OffsetKey {
-                owner: root
-                visible: !root.compact
-            }
+            ToolTip.visible: statusArea.containsMouse && status.text.length > 0
+            ToolTip.delay: 600
+            ToolTip.text: Engine.error.length > 0 ? Engine.error + "\n（点一下清除）"
+                          : root.match ? (root.app.followPaused ? "只监听" : "跟随中") + " · " + root.match.entry.title + " · "
+                                         + root.app.clock(root.match.position, true)
+                          : root.following ? root.app.phaseText(root.app.phase) : ""
         }
-
-
-        // The input: right under the keys, folded or not, so it is chosen
-        // without ⋯.
-        ColumnLayout {
-            id: choice
-            Layout.fillWidth: true
-            spacing: 5
-            // The input, its channels with it; 现场模式; 刷新.
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                Select {
-                    id: deviceBox
-                    Layout.fillWidth: true
-                    Layout.rightMargin: 2
-                    implicitHeight: 26
-                    font.pixelSize: Theme.sizeXs
-                    enabled: !root.running
-                    model: root.inputs.map(o => o.label)
-                    ToolTip.visible: hovered && !down
-                    ToolTip.delay: 600
-                    ToolTip.text: "声音输入" + (root.input ? "：" + root.input.label : "") + "\n多于两个声道的设备，每对声道单列一项"
-                }
-                Chip {
-                    text: "现场"
-                    on: root.roomMode
-                    enabled: !root.running
-                    tip: "现场模式：麦克风听现场，在混响里也能跟上。选麦克风时自动打开；电脑内录时关闭"
-                    onClicked: root.roomMode = !root.roomMode
-                }
-                IconButton {
-                    implicitWidth: 26
-                    implicitHeight: 26
-                    iconName: "refresh"
-                    iconSize: 14
-                    tip: "刷新设备"
-                    enabled: !root.running && !Engine.busy
-                    onClicked: Engine.refreshDevices()
-                }
-            }
+        Text {
+            visible: !!root.match
+            text: root.match ? "×" + root.match.rate.toFixed(3) : ""
+            font.pixelSize: Theme.sizeXs
+            font.features: { "tnum": 1 }
+            color: Theme.muted
         }
-
-        // Under it, the rest (details), unless folded into the popover.
-        Item {
-            id: detailsHome
-            visible: !root.compact
-            Layout.fillWidth: true
-            implicitHeight: root.compact ? 0 : details.implicitHeight
+        IconButton {
+            implicitWidth: 26
+            implicitHeight: 26
+            iconName: "crosshair"
+            tip: "跳至此处：播放器跳到声学追踪判断的位置（也可点时间线上的监听预览）"
+            enabled: !!root.match && !!root.app && root.app.manualSeek
+            onClicked: root.app.jumpToMatch()
+        }
+        // Folded (no room at the right): the rest in a popover.
+        IconButton {
+            id: moreKey
+            visible: root.compact
+            implicitWidth: 26
+            implicitHeight: 26
+            iconName: "ellipsis"
+            active: more.visible
+            tip: "声音输入、画面偏移、对速和跳转"
+            onClicked: more.visible ? more.close() : more.open()
         }
     }
 
-    // The two helpers (and, folded, 画面偏移): under the choice of track
-    // and input, or in a popover from ⋯ when the column is short of room.
+    // —— At the right (unless folded): its name, then the rest ——
+    ColumnLayout {
+        id: column
+        anchors.fill: parent
+        spacing: 8
+        Heading {
+            text: "声学追踪"
+        }
+        Item {
+            id: detailsHome
+            Layout.fillWidth: true
+            implicitHeight: root.compact ? 0 : details.implicitHeight
+        }
+        Item { Layout.fillHeight: true }
+    }
+
+    // The input with its channels, 现场模式 and 刷新; 画面偏移; the two
+    // helpers in full, each paused or resumed by its key. At the right, or
+    // in a popover from ⋯ when there is no room there.
     ColumnLayout {
         id: details
         parent: root.compact ? moreBody : detailsHome
         width: parent ? parent.width : 0
-        spacing: 5
-
-        // Folded, 画面偏移 is here instead of beside the keys.
+        spacing: 8
         RowLayout {
-            visible: root.compact
+            Layout.fillWidth: true
+            spacing: 2
+            Select {
+                id: deviceBox
+                Layout.fillWidth: true
+                Layout.rightMargin: 2
+                implicitHeight: 26
+                font.pixelSize: Theme.sizeXs
+                enabled: !root.running
+                model: root.inputs.map(o => o.label)
+                ToolTip.visible: hovered && !down
+                ToolTip.delay: 600
+                ToolTip.text: "声音输入" + (root.input ? "：" + root.input.label : "") + "\n多于两个声道的设备，每对声道单列一项"
+            }
+            Chip {
+                text: "现场"
+                on: root.roomMode
+                enabled: !root.running
+                tip: "现场模式：麦克风听现场，在混响里也能跟上。选麦克风时自动打开；电脑内录时关闭"
+                onClicked: root.roomMode = !root.roomMode
+            }
+            IconButton {
+                implicitWidth: 26
+                implicitHeight: 26
+                iconName: "refresh"
+                iconSize: 14
+                tip: "刷新设备"
+                enabled: !root.running && !Engine.busy
+                onClicked: Engine.refreshDevices()
+            }
+        }
+        RowLayout {
             Layout.fillWidth: true
             Caption {
                 Layout.fillWidth: true
@@ -295,8 +265,6 @@ Card {
             }
             OffsetKey { owner: root }
         }
-        // The two helpers in full: the speed, and the jump
-        // threshold; each paused or resumed by its key.
         Assistants {
             Layout.fillWidth: true
             active: root.following
@@ -311,13 +279,13 @@ Card {
             match: root.match
         }
     }
+    // Opens upwards from ⋯ on the timeline.
     Popup {
         id: more
         parent: moreKey
         x: moreKey.width - width
-        // Under the choice of track and input, which stays in sight.
-        y: moreKey.height + column.spacing + choice.height + 6
-        width: root.width + 24
+        y: -height - 6
+        width: 300
         padding: 12
         margins: 8
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
@@ -329,7 +297,7 @@ Card {
         }
         contentItem: Item {
             id: moreBody
-            implicitWidth: root.width
+            implicitWidth: 276
             implicitHeight: details.implicitHeight
         }
     }
@@ -409,7 +377,7 @@ Card {
             { label: "监听", icon: "ear", tip: "监听不追踪：听音乐、判断位置，画面仍归播放器；位置显示在时间线上，点一下渐变过去" },
             { label: "跟随", icon: "music", tip: "监听并追踪：画面跟着音乐走" }
         ]
-        implicitHeight: 32
+        implicitHeight: 28
         radius: Theme.radius
         color: Theme.inset
         RowLayout {

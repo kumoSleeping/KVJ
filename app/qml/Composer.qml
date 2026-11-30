@@ -16,9 +16,9 @@ import KVJ
 // posted as stickers where they are let go on the picture, and pasted ones
 // (⌘V: files copied, or a picture itself) in its middle; nothing is kept of
 // them but what is on it. A sticker's key lays its picture as a layer; the effects, the words (文字, beside + 相机) and the
-// reactions on the air show on it as they do for the audience. Under the
-// picture at its right edge: the lock (实时 or 确认后上屏), 撤回 and the check
-// (上屏). In 实时 every change here is on the air at once; locked, the audience
+// reactions on the air show on it as they do for the audience. On the
+// line of keys under the picture: the lock (实时 or 确认后上屏), 撤回 and the check
+// (上屏), on the line of keys under it. In 实时 every change here is on the air at once; locked, the audience
 // keeps what was last put out until the check (Switcher.apply, also Space), and
 // while the board differs from it the picture's edge flashes red: this board is
 // the one picture of the window, there is no output monitor. The picture's
@@ -54,6 +54,10 @@ ColumnLayout {
     property var entry: null
     property var output: null
     property var cameraIds: []
+    // The margin round the picture on the board (none: the picture meets
+    // the window's left and top edges; zoomed out it leaves them and its
+    // edges are in reach); the host sizes the board as the picture and this.
+    readonly property real room: 0
     signal addCamera(string id)
     signal removeCamera(string key)
     // How wide the picture is drawn here at most: the sources' light copies are made this large.
@@ -440,25 +444,22 @@ ColumnLayout {
         clip: true
 
         // The picture, in the middle of the board with a small margin round
-        // it (`room`), enough to reach a split line's point on its edge. The
-        // keys that put it on the air are under it (airKeys). Zoomed out, it
-        // shrinks about its middle.
+        // it (`room`), enough to reach a split line's point on its edge.
+        // Zoomed out, it shrinks about its middle.
         Rectangle {
             id: screen
-            readonly property real room: 16
-            // As large as the board allows, the room under it holding the
-            // keys (airKeys): a shorter board makes the picture smaller
-            // instead of pushing it under them.
-            readonly property real fitWidth: Math.max(1, Math.min(box.width - 2 * room,
-                (box.height - room - airKeys.height - 12) * composer.aspect))
+            readonly property real room: composer.room
+            // As large as the board allows: the host makes the board the
+            // picture's shape, this room round it.
+            readonly property real fitWidth: Math.max(1, Math.min(box.width - 2 * room, (box.height - 2 * room) * composer.aspect))
             readonly property real fitHeight: fitWidth / Math.max(0.2, composer.aspect)
-            // Where it is at full size: in the middle of the board across,
-            // and of the room above the keys down.
-            readonly property real fitX: (box.width - fitWidth) / 2
-            readonly property real fitY: Math.max(room, (box.height - airKeys.height - 12 - fitHeight) / 2)
+            // Where it is at full size: in the board's top left corner (the
+            // window's), what the board has over at its right or foot left.
+            readonly property real fitX: room
+            readonly property real fitY: room
             width: fitWidth * composer.zoom
             height: width / Math.max(0.2, composer.aspect)
-            x: (box.width - width) / 2
+            x: fitX + fitWidth * (1 - composer.zoom) / 2
             y: fitY + fitHeight * (1 - composer.zoom) / 2
             color: "black"
         }
@@ -531,10 +532,10 @@ ColumnLayout {
             id: unapplied
             readonly property bool on: !Switcher.follow && Switcher.pending
             z: 8
-            x: screen.x - 3
-            y: screen.y - 3
-            width: screen.width + 6
-            height: screen.height + 6
+            x: screen.x
+            y: screen.y
+            width: screen.width
+            height: screen.height
             radius: 3
             color: "transparent"
             border.width: 3
@@ -546,64 +547,6 @@ ColumnLayout {
                 alwaysRunToEnd: false
                 NumberAnimation { from: 1; to: 0.2; duration: 520; easing.type: Easing.InOutSine }
                 NumberAnimation { from: 0.2; to: 1; duration: 520; easing.type: Easing.InOutSine }
-            }
-        }
-        // —— 实时 or 确认后上屏, 撤回 and 上屏 ——
-        // Under the picture at its right edge, in the room the picture leaves
-        // for them. Kept to the picture at full size, so zooming the view
-        // never moves them.
-        Row {
-            id: airKeys
-            z: 9
-            spacing: 4
-            x: screen.fitX + screen.fitWidth - width
-            y: screen.fitY + screen.fitHeight + 8
-            // 实时 or 确认上屏, one key: locked, the audience keeps what was
-            // last put on the air until the check key (or Space); open, every
-            // change is on the air at once.
-            IconButton {
-                iconName: Switcher.follow ? "lock-open" : "lock"
-                active: !Switcher.follow
-                tip: Switcher.follow ? "实时：画板上的每一下改动，观众立刻看到（点一下改为确认后上屏）"
-                                     : "确认后上屏：观众一直看上一次上屏的画面，改好后按 ✓ 才换（点一下改为实时）"
-                onClicked: Switcher.follow = !Switcher.follow
-            }
-            IconButton {
-                iconName: "undo-2"
-                tip: "撤回：画板回到观众正在看的样子（" + (Qt.platform.os === "osx" ? "⌘Z" : "Ctrl+Z") + "）"
-                // Kept in 实时 too (there is nothing to take back), so the row stays put.
-                enabled: !Switcher.follow && Switcher.pending
-                onClicked: Switcher.revert()
-            }
-            // 上屏, a check: the board's picture and stickers to the audience.
-            // Changes waiting light a dot on it, so nothing beside it moves.
-            TextButton {
-                primary: true
-                iconName: "check"
-                display: AbstractButton.IconOnly
-                icon.width: 16
-                icon.height: 16
-                implicitWidth: Theme.control + 4
-                leftPadding: 0
-                rightPadding: 0
-                // Kept in 实时 too (every change is on the air already), so the keys stay put.
-                enabled: !Switcher.follow && Switcher.pending
-                onClicked: Switcher.apply()
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: (Switcher.pending ? "有改动还没上屏。" : "")
-                              + "上屏：把画板上的画面和贴图给观众（空格）"
-                Rectangle {
-                    visible: !Switcher.follow && Switcher.pending
-                    x: parent.width - 6
-                    y: -2
-                    width: 8
-                    height: 8
-                    radius: 4
-                    color: Theme.warn
-                    border.width: 1.5
-                    border.color: Theme.bg
-                }
             }
         }
         // —— The view's size: − bar + ——
@@ -663,6 +606,7 @@ ColumnLayout {
             // As wide as the picture, + 相机 past it; narrower (down to the
             // keys' own widths) when the line is short of room.
             readonly property real wanted: screen.fitWidth + 12 + cameraKey.implicitWidth + wordsKey.implicitWidth + 8
+                                           + airKeys.implicitWidth + 12
             width: parent ? parent.width : wanted
             spacing: 8
             // The picture sources, a chip each: 画面 1 and 画面 2 (画面 1 alone
@@ -757,6 +701,61 @@ ColumnLayout {
                 }
             }
             Item { Layout.fillWidth: true }
+            // —— 实时 or 确认后上屏, 撤回 and 上屏 ——
+            // On the line of keys under the picture (the timeline's top line),
+            // before the sound.
+            Row {
+                id: airKeys
+                spacing: 4
+                // 实时 or 确认上屏, one key: locked, the audience keeps what was
+                // last put on the air until the check key (or Space); open, every
+                // change is on the air at once.
+                IconButton {
+                    iconName: Switcher.follow ? "lock-open" : "lock"
+                    active: !Switcher.follow
+                    tip: Switcher.follow ? "实时：画板上的每一下改动，观众立刻看到（点一下改为确认后上屏）"
+                                         : "确认后上屏：观众一直看上一次上屏的画面，改好后按 ✓ 才换（点一下改为实时）"
+                    onClicked: Switcher.follow = !Switcher.follow
+                }
+                IconButton {
+                    iconName: "undo-2"
+                    tip: "撤回：画板回到观众正在看的样子（" + (Qt.platform.os === "osx" ? "⌘Z" : "Ctrl+Z") + "）"
+                    // Kept in 实时 too (there is nothing to take back), so the row stays put.
+                    enabled: !Switcher.follow && Switcher.pending
+                    onClicked: Switcher.revert()
+                }
+                // 上屏, a check: the board's picture and stickers to the audience.
+                // Changes waiting light a dot on it, so nothing beside it moves.
+                TextButton {
+                    primary: true
+                    iconName: "check"
+                    display: AbstractButton.IconOnly
+                    icon.width: 16
+                    icon.height: 16
+                    implicitWidth: Theme.control + 4
+                    leftPadding: 0
+                    rightPadding: 0
+                    // Kept in 实时 too (every change is on the air already), so the keys stay put.
+                    enabled: !Switcher.follow && Switcher.pending
+                    onClicked: Switcher.apply()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: (Switcher.pending ? "有改动还没上屏。" : "")
+                                  + "上屏：把画板上的画面和贴图给观众（空格）"
+                    Rectangle {
+                        visible: !Switcher.follow && Switcher.pending
+                        x: parent.width - 6
+                        y: -2
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: Theme.warn
+                        border.width: 1.5
+                        border.color: Theme.bg
+                    }
+                }
+            }
+            Item { implicitWidth: 4 }
             // The picture's own sound, one split key in one outline: its larger
             // left part (an icon only) turns it on or off; the small right part
             // opens what on plays (顶层声音, 画面 1, 画面 2, how loud, where) in a

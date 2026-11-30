@@ -13,6 +13,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QQmlApplicationEngine>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -228,6 +229,16 @@ int main(int argc, char *argv[])
         window->setProperty("titleInset", inset.left);
         window->setProperty("titleHeight", inset.height);
         window->setProperty("titleReachesContent", inset.reachesContent);
+        // The window's own buttons follow `windowKeysShown` (shown with the
+        // top bar when the pointer reaches the window's top).
+        auto *keys = new QTimer(window);
+        keys->setSingleShot(true);
+        keys->setInterval(0);
+        QObject::connect(keys, &QTimer::timeout, window, [window] {
+            showWindowKeys(window, window->property("windowKeysShown").toBool());
+        });
+        QQmlProperty(window, QStringLiteral("windowKeysShown")).connectNotifySignal(keys, SLOT(start()));
+        showWindowKeys(window, window->property("windowKeysShown").toBool());
     }
     app.installEventFilter(new LeaveTyping(&app));
     app.installEventFilter(new QuietSpace(&app));

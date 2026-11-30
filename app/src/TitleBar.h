@@ -17,3 +17,7 @@ struct TitleBarInset
     bool reachesContent = false;
 };
 TitleBarInset unifyTitleBar(QWindow *window);
+// The window's own buttons (macOS: close, minimise, zoom) shown or hidden:
+// they come out with the top bar when the pointer reaches the window's top.
+// Nothing where the system keeps its title bar.
+void showWindowKeys(QWindow *window, bool shown);

@@ -47,7 +47,11 @@ import KVJ
 Rectangle {
     id: line
     color: Theme.raised
-    implicitHeight: content.implicitHeight + 12
+    // At its least: the top line and one row at its least; the host gives
+    // it more (the picture's leftover height), which goes to the row's lane.
+    readonly property real topLineHeight: Math.max(28, keysSlot.implicitHeight)
+    readonly property real leastHeight: 12 + topLineHeight + 4 + minRowHeight
+    implicitHeight: leastHeight
 
     property var entries: []
     property string setId: ""
@@ -59,7 +63,8 @@ Rectangle {
     property var tracks: []
     property SourceTextures textures: null
     property int followTrack: 0
-    property int rowHeight: 264
+    readonly property int minRowHeight: 250
+    readonly property int rowHeight: Math.max(minRowHeight, Math.floor((height - 12 - topLineHeight - 4 + rowGap) / Math.max(1, rows.length) - rowGap))
     readonly property int mainRowHeight: rowHeight
     readonly property int rowGap: 6
 
@@ -67,6 +72,9 @@ Rectangle {
     // (`keysInset` in from the rows' left edge), so they share it with the
     // timeline's own keys.
     readonly property Item keysHost: keysSlot
+    // Where the host puts 声学追踪's keys: on the main row's bar, in the room
+    // between its time and its play keys.
+    readonly property Item followHost: followSlot
     property real keysInset: 0
 
     signal pickSource(string key)
@@ -288,8 +296,9 @@ Rectangle {
 
         // —— What belongs to no one row: the active row and its cursor, the keys, the fade ——
         RowLayout {
+            id: topLine
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(28, keysSlot.implicitHeight)
+            Layout.preferredHeight: line.topLineHeight
             spacing: 8
             readonly property var act: line.activeItem
             // The board's keys (the host's), under its picture, on this line,
@@ -414,6 +423,17 @@ Rectangle {
                 }
             }
 
+            // 声学追踪's keys (the host's), over the main row's bar.
+            Item {
+                id: followSlot
+                readonly property var main: line.rowItems.find(r => !!r && r.main) || null
+                visible: !!main
+                z: 20
+                x: main ? main.freeLeft : 0
+                y: main ? main.y : 0
+                width: main ? Math.max(0, main.freeRight - main.freeLeft) : 0
+                height: main ? main.barHeight : 0
+            }
             // Entries from the drawer and files from the desktop, onto a track.
             DropArea {
                 anchors.fill: parent

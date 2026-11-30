@@ -32,3 +32,16 @@ TitleBarInset unifyTitleBar(QWindow *window)
     inset.reachesContent = hit && (hit == ns.contentView || [hit isDescendantOf:ns.contentView]);
     return inset;
 }
+
+void showWindowKeys(QWindow *window, bool shown)
+{
+    if (QGuiApplication::platformName() != QLatin1String("cocoa"))
+        return;
+    NSView *view = (__bridge NSView *)reinterpret_cast<void *>(window->winId());
+    NSWindow *ns = view.window;
+    if (!ns)
+        return;
+    for (NSWindowButton kind : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton})
+        if (NSButton *button = [ns standardWindowButton:kind])
+            button.hidden = !shown;
+}

@@ -6,3 +6,7 @@ TitleBarInset unifyTitleBar(QWindow *)
 {
     return {};
 }
+
+void showWindowKeys(QWindow *, bool)
+{
+}

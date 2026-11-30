@@ -101,6 +101,27 @@ ApplicationWindow {
     // the window's keys at its left, and its height; 0 where the system keeps it.
     property real titleInset: 0
     property real titleHeight: 0
+    // The top bar is out (and on macOS the window's own buttons with it):
+    // the pointer at the window's top edge brings it, leaving its room lets
+    // it go a moment later. Full screen keeps the window's buttons the
+    // system's.
+    property bool topShown: false
+    readonly property bool topWanted: topBar.holding
+        || (edgeHover.hovered && edgeHover.point.position.y < (topShown ? topBar.height + 16 : 10))
+    onTopWantedChanged: {
+        if (topWanted) {
+            topHide.stop()
+            topShown = true
+        } else {
+            topHide.restart()
+        }
+    }
+    Timer {
+        id: topHide
+        interval: 450
+        onTriggered: app.topShown = app.topWanted
+    }
+    property bool windowKeysShown: topShown || visibility === Window.FullScreen
     property bool titleReachesContent: false
 
     // The player's keys, always on: ←/→, A/D or 4/6 on
@@ -988,119 +1009,117 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        TopBar {
-            id: topBar
-            Layout.fillWidth: true
-            inset: app.visibility === Window.FullScreen ? 0 : app.titleInset
-            titleHeight: app.visibility === Window.FullScreen ? 0 : app.titleHeight
-            // Projecting or not is told by the output key (red while it projects).
-            status: app.running ? app.phaseText(app.phase) : ""
-            drawerOpen: app.libraryShown
-            onToggleDrawer: app.libraryShown = !app.libraryShown
-        }
-
-        // The canvas across the whole width.
+        // The canvas across the whole width. Everything is laid out from
+        // the picture: it is the projection's shape and as large as the
+        // window allows once the rails at the right and the timeline at its
+        // least have their room; what is left over goes to the timeline
+        // (taller) or to the column at the right (声学追踪's settings, when
+        // they fit beside the picture). The library is a drawer over the
+        // picture's left.
         Item {
             id: canvas
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.preferredHeight: pictureH + 2 * mixer.room + Theme.gap
+            readonly property real aspect: Math.max(0.2, desk.aspect)
+            // The picture against the window's left and top edges (its
+            // corner rounded off by the window's own); the board's zoom
+            // takes it off them.
+            readonly property real roomW: app.width - 2 * Theme.gap - rails.implicitWidth - 2 * mixer.room
+            readonly property real roomH: app.height - timeline.leastHeight - Theme.gap - 2 * mixer.room
+            readonly property real pictureW: Math.max(240, Math.min(roomW, roomH * aspect))
+            readonly property real pictureH: pictureW / aspect
+            // The width left beside the picture, and whether 声学追踪's
+            // column fits in it (else its settings fold into ⋯).
+            readonly property real spare: roomW - pictureW
+            readonly property bool sideShown: spare >= 200 + Theme.gap
 
-            // —— The canvas: the live desk, and smart following; under them
-            // what goes over the picture ——
-            ColumnLayout {
+            RowLayout {
                 anchors.fill: parent
-                anchors.margins: Theme.gap
+                anchors.rightMargin: Theme.gap
+                anchors.bottomMargin: Theme.gap
                 spacing: Theme.gap
-                RowLayout {
+
+                // —— The board: the picture as the audience will see it and
+                // where it is made ——
+                Composer {
+                    id: mixer
+                    // The picture's width; all the width left over is the
+                    // column's at its right, when that is shown.
+                    Layout.fillWidth: !canvas.sideShown
+                    Layout.preferredWidth: canvas.pictureW + 2 * room
+                    Layout.minimumWidth: 240
+                    Layout.fillHeight: true
+                    sources: app.sources
+                    textures: desk.textures
+                    aspect: desk.aspect
+                    entry: projection.entry
+                    output: desk
+                    cameraIds: app.cameraIds
+                    keysHost: timeline.keysHost
+                    zoomHost: topBar.zoomSlot
+                    onAddCamera: id => app.addCamera(id)
+                    onRemoveCamera: key => app.removeCamera(key)
+                }
+
+                // —— At the right of the picture, when it has room: 声学追踪's
+                // settings (its keys are on the timeline's track bar). The
+                // picture is the window's one: no output monitor beside it
+                // (while changes wait for ✓ its edge flashes instead) ——
+                FollowStrip {
+                    id: strip
+                    visible: canvas.sideShown
+                    compact: !canvas.sideShown
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: Theme.gap
+                    Layout.topMargin: Math.max(Theme.gap, app.titleHeight)
+                    app: app
+                    barHost: timeline.followHost
+                }
 
-                    // —— At the left: the folders on this computer; as wide as
-                    // the right column ——
-                    Library {
-                        id: library
-                        visible: app.libraryShown
-                        Layout.preferredWidth: strip.implicitWidth
-                        Layout.fillWidth: false
+                // —— The reactions and the effects: two rails of keys at
+                // the window's right edge ——
+                RowLayout {
+                    id: rails
+                    Layout.fillHeight: true
+                    Layout.topMargin: Math.max(Theme.gap, app.titleHeight)
+                    Layout.fillWidth: false
+                    Layout.rightMargin: 4 - Theme.gap
+                    spacing: 4
+                    Reactions {
                         Layout.fillHeight: true
-                        composer: mixer
-                        app: app
                     }
-
-                    // —— The board: the picture as the audience sees it and
-                    // where it is made, as large as the room allows ——
-                    Composer {
-                        id: mixer
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 400
-                        Layout.minimumWidth: 300
+                    Effects {
                         Layout.fillHeight: true
-                        sources: app.sources
-                        textures: desk.textures
-                        aspect: desk.aspect
-                        entry: projection.entry
-                        output: desk
-                        cameraIds: app.cameraIds
-                        keysHost: timeline.keysHost
-                        zoomHost: topBar.zoomSlot
-                        onAddCamera: id => app.addCamera(id)
-                        onRemoveCamera: key => app.removeCamera(key)
                     }
+                }
+            }
 
-                    // —— At the right: smart following's keys and settings.
-                    // The picture is the board's alone: there is no output
-                    // monitor beside it (while changes wait for ✓ the board's
-                    // edge flashes instead), and where the cursor and
-                    // following are is shown over the timeline ——
-                    ColumnLayout {
-                        id: rightColumn
-                        Layout.preferredWidth: strip.implicitWidth
-                        Layout.fillWidth: false
-                        Layout.fillHeight: true
-                        spacing: Theme.gap
-
-                        // —— Smart following: one, on the track chosen in it ——
-                        // Nothing here is squeezed: short of room, what is
-                        // under 声学追踪's keys folds into its ⋯.
-                        FollowStrip {
-                            id: strip
-                            Layout.fillWidth: true
-                            // Against the room the canvas has (the column itself
-                            // grows with what it holds), after each layout pass.
-                            function refold() {
-                                compact = canvas.height - 2 * Theme.gap < fullHeight
-                            }
-                            onFullHeightChanged: Qt.callLater(refold)
-                            Component.onCompleted: Qt.callLater(refold)
-                            Connections {
-                                target: canvas
-                                function onHeightChanged() { Qt.callLater(strip.refold) }
-                            }
-                            Connections {
-                                target: rightColumn
-                                function onWidthChanged() { Qt.callLater(strip.refold) }
-                            }
-                            app: app
-                            rowHeight: timeline.mainRowHeight
-                        }
-                        Item { Layout.fillHeight: true }
-                    }
-
-                    // —— The reactions and the effects: two rails of keys at
-                    // the window's right edge ——
-                    RowLayout {
-                        Layout.fillHeight: true
-                        Layout.fillWidth: false
-                        Layout.rightMargin: 4 - Theme.gap
-                        spacing: 4
-                        Reactions {
-                            Layout.fillHeight: true
-                        }
-                        Effects {
-                            Layout.fillHeight: true
-                        }
-                    }
+            // —— The library: a drawer over the picture's left, the folders
+            // on this computer (⌘B, or the key at the top left) ——
+            Rectangle {
+                id: libraryPane
+                visible: app.libraryShown
+                z: 20
+                x: 0
+                y: 0
+                width: 300
+                height: canvas.height
+                color: Theme.bg
+                // Its edge over the picture.
+                Rectangle {
+                    anchors.right: parent.right
+                    width: 1
+                    height: parent.height
+                    color: Theme.line
+                }
+                Library {
+                    id: library
+                    anchors.fill: parent
+                    anchors.margins: Theme.gap
+                    anchors.topMargin: Math.max(Theme.gap, app.titleHeight)
+                    anchors.rightMargin: Theme.gap + 1
+                    composer: mixer
+                    app: app
                 }
             }
 
@@ -1121,6 +1140,9 @@ ApplicationWindow {
             id: timeline
             objectName: "timeline"
             Layout.fillWidth: true
+            // Whatever height the picture leaves.
+            Layout.fillHeight: true
+            Layout.minimumHeight: leastHeight
             entries: app.mainEntries
             // Entries dragged from the drawer or files from the Finder
             // onto the row replace what is on the track, or go after it.
@@ -1190,6 +1212,32 @@ ApplicationWindow {
             onPointChanged: if (active && app.draggingEntries) app.entryDragMove(point.scenePosition)
             onActiveChanged: if (!active && app.draggingEntries) app.entryDragEnd(true)
         }
+        // Where the pointer is, for the top bar (it only watches).
+        HoverHandler {
+            id: edgeHover
+        }
+    }
+
+    // —— The top bar, over the picture's top while the pointer is at the
+    // window's top edge (on macOS in the title bar's row, beside the
+    // window's own buttons, which come out with it) ——
+    TopBar {
+        id: topBar
+        parent: app.contentItem
+        z: 900
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        opacity: app.topShown ? 1 : 0
+        visible: opacity > 0
+        enabled: app.topShown
+        Behavior on opacity { NumberAnimation { duration: Theme.quick } }
+        inset: app.visibility === Window.FullScreen ? 0 : app.titleInset
+        titleHeight: app.visibility === Window.FullScreen ? 0 : app.titleHeight
+        // Projecting or not is told by the output key (red while it projects).
+        status: app.running ? app.phaseText(app.phase) : ""
+        drawerOpen: app.libraryShown
+        onToggleDrawer: app.libraryShown = !app.libraryShown
     }
     Rectangle {
         id: entryGhost

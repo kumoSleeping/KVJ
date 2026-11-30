@@ -25,6 +25,8 @@ Rectangle {
     property bool drawerOpen: false
 
     signal toggleDrawer()
+    // Something of it is open (关于, the report): it stays out meanwhile.
+    readonly property bool holding: about.visible || report.visible
     // Where the board puts its view size, beside 关于 and the look key.
     readonly property alias zoomSlot: zoomSlot
 
