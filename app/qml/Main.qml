@@ -19,13 +19,13 @@ import KVJ
 // shows only the picture.
 ApplicationWindow {
     id: app
-    // The picture's window; the side and the timeline are windows of their
-    // own beside it (below). Laid out on the screen at start (fitToScreen).
+    // The picture fills the window; the bars float over it. Laid out on the
+    // screen at start (fitToScreen), keeping the picture's shape (macOS).
     width: 1280
     height: 720
-    // Never so small that the timeline under it (as wide as the picture and
-    // the side) has to leave out any of its keys.
-    minimumWidth: Math.max(480, 1100 - windowGap - sideW)
+    // Never so small that the timeline over its foot has to leave out any
+    // of its keys.
+    minimumWidth: 1100
     minimumHeight: Math.round(minimumWidth / Math.max(0.2, desk.aspect))
     visible: true
     title: "KVJ"
@@ -104,39 +104,27 @@ ApplicationWindow {
     // the window's keys at its left, and its height; 0 where the system keeps it.
     property real titleInset: 0
     property real titleHeight: 0
-    // The top bar is out (and on macOS the window's own buttons with it):
-    // the pointer at the window's top edge brings it, leaving its room lets
-    // it go a moment later. Full screen keeps the window's buttons the
-    // system's.
-    property bool topShown: false
-    function topWanted() {
-        return topBar.holding || (edgeHover.hovered && edgeHover.point.position.y < (topShown ? topBar.height + 16 : 10))
+    // The bars float over the picture, each at its edge of the window, out
+    // while the pointer is at that edge or over the bar (Reveal): the top bar
+    // (on macOS with the window's own buttons), the library at the left,
+    // the rails at the right, the timeline at the foot. Where the pointer
+    // is over the window, kept by the watch over it (edgeHover).
+    property point pointer
+    property bool pointerIn: false
+    function updateBars() {
+        topReveal.update()
+        libReveal.update()
+        sideReveal.update()
+        footReveal.update()
     }
-    // Asked whenever the pointer moves over the window or 关于 opens or closes.
-    function updateTop() {
-        if (topWanted()) {
-            topHide.stop()
-            topShown = true
-        } else if (topShown && !topHide.running) {
-            topHide.restart()
-        }
-    }
-    Timer {
-        id: topHide
-        interval: 450
-        onTriggered: if (!app.topWanted()) app.topShown = false
-    }
-    Connections {
-        target: topBar
-        function onHoldingChanged() { app.updateTop() }
-    }
-    property bool windowKeysShown: topShown || visibility === Window.FullScreen
-    // The side's width and the timeline's height as sized; at their least below that.
-    property real sideWidth: 0
+    // Every bar out at once (a development aid, `bars 1`).
+    property bool barsForced: false
+    onBarsForcedChanged: updateBars()
+    property bool windowKeysShown: topReveal.shown || visibility === Window.FullScreen
+    // The timeline's height as sized by its top edge; at its least below that.
     property real bottomHeight: 0
     Settings {
         category: "layout"
-        property alias sideWidth: app.sideWidth
         property alias bottomHeight: app.bottomHeight
     }
     property bool titleReachesContent: false
@@ -473,14 +461,8 @@ ApplicationWindow {
         case "revert": Switcher.revert(); break
         case "library": app.libraryShown = Number(w[1] || 0) > 0; break
         case "boardzoom": mixer.setZoom(Number(w[1] || 1)); break
-        // The three windows: where they are, and the side's and the
-        // timeline's pictures saved into folder w[1].
-        case "windows":
-            if (w[1]) {
-                sideWin.contentItem.grabToImage(r => r.saveToFile(w[1] + "/side.png"))
-                footWin.contentItem.grabToImage(r => r.saveToFile(w[1] + "/foot.png"))
-            }
-            return [app, sideWin, footWin].map(x => x.x + "," + x.y + " " + x.width + "x" + x.height + (x.visible ? "" : " hidden")).join(" | ")
+        // Every bar out (1) or back to the pointer (0).
+        case "bars": app.barsForced = Number(w[1] || 0) > 0; break
         case "dragsim":
             timeline.dropTitle = "测试.mp4"
             timeline.dragWidth = timeline.width
@@ -1030,8 +1012,7 @@ ApplicationWindow {
         function onDarkChanged() { app.applyScheme() }
     }
 
-    // —— The picture's window: the board, filling it; the library a drawer
-    // over its left ——
+    // —— The picture, filling the window ——
     Item {
         id: canvas
         anchors.fill: parent
@@ -1054,33 +1035,6 @@ ApplicationWindow {
             onRemoveCamera: key => app.removeCamera(key)
         }
 
-        // —— The library: a drawer over the picture's left, the folders
-        // on this computer (⌘B, or the key at the top left) ——
-        Rectangle {
-            id: libraryPane
-            visible: app.libraryShown
-            z: 20
-            width: 300
-            height: canvas.height
-            color: Theme.bg
-            // Its edge over the picture.
-            Rectangle {
-                anchors.right: parent.right
-                width: 1
-                height: parent.height
-                color: Theme.line
-            }
-            Library {
-                id: library
-                anchors.fill: parent
-                anchors.margins: Theme.gap
-                anchors.topMargin: Math.max(Theme.gap, app.titleHeight)
-                anchors.rightMargin: Theme.gap + 1
-                composer: mixer
-                app: app
-            }
-        }
-
         // The output and the sources' light copies; it takes no room.
         Desk {
             id: desk
@@ -1093,39 +1047,49 @@ ApplicationWindow {
         }
     }
 
-    // —— The two other windows: the side (the rails of the reactions and
-    // the effects) at the picture's right, the timeline under both. They go
-    // with the picture's window (macOS: its child windows) and are only
-    // sized: the side by its right edge, the timeline by its foot (a
-    // double-click there gives the size back). ——
-    readonly property real windowGap: 8
-    readonly property real sideW: Math.max(rails.implicitWidth + 2 * Theme.gap, app.sideWidth)
-    readonly property real footH: Math.max(timeline.leastHeight + 2 * Theme.gap, app.bottomHeight)
-    readonly property bool companions: app.visible && app.visibility !== Window.Minimized
-                                       && app.visibility !== Window.FullScreen
+    // —— The bars over the picture ——
+    readonly property real barMargin: 8
+    // The side bars stand between the top bar and the timeline.
+    readonly property real barTop: topBar.implicitHeight + barMargin
+    readonly property real footH: Math.max(timeline.leastHeight + 8, Math.min(app.height * 0.7, app.bottomHeight))
+    readonly property real sideBarHeight: app.height - barTop - footH - 3 * barMargin
 
-    Window {
-        id: sideWin
-        flags: Qt.Window | Qt.FramelessWindowHint
-        color: "transparent"
-        title: "KVJ"
-        visible: app.companions
-        x: app.x + app.width + app.windowGap
-        y: app.y
-        width: app.sideW
-        height: app.height
-        onVisibleChanged: if (visible) Qt.callLater(() => WindowGroup.attach(app, sideWin))
-        Pane {
-            edge: "right"
-            value: app.sideW
-            onSized: v => app.sideWidth = v
+    // At the left: the library, the folders on this computer (⌘B, or the
+    // key on the top bar, keeps it out).
+    Reveal {
+        id: libReveal
+        edge: "left"
+        pinned: app.libraryShown
+        x: app.barMargin
+        y: app.barTop
+        width: 300
+        height: app.sideBarHeight
+        Panel {
+            Library {
+                id: library
+                anchors.fill: parent
+                anchors.margins: Theme.gap
+                composer: mixer
+                app: app
+            }
+        }
+    }
+
+    // At the right: the rails of the reactions and the effects.
+    Reveal {
+        id: sideReveal
+        edge: "right"
+        x: app.width - width - app.barMargin
+        y: app.barTop
+        width: rails.implicitWidth + 2 * Theme.gap - 4
+        height: app.sideBarHeight
+        Panel {
             RowLayout {
                 id: rails
                 anchors.fill: parent
                 anchors.margins: Theme.gap
                 anchors.rightMargin: Theme.gap - 4
                 spacing: 4
-                Item { Layout.fillWidth: true }
                 Reactions {
                     Layout.fillHeight: true
                 }
@@ -1136,200 +1100,153 @@ ApplicationWindow {
         }
     }
 
-    Window {
-        id: footWin
-        flags: Qt.Window | Qt.FramelessWindowHint
-        color: "transparent"
-        title: "KVJ"
-        visible: app.companions
-        x: app.x
-        y: app.y + app.height + app.windowGap
-        width: app.width + app.windowGap + app.sideW
+    // At the foot: the timeline, 声学追踪 on a line of its own in it. Its
+    // top edge sizes it (a double-click gives the size back). Out while
+    // something is carried to it from the library, or its sound or output
+    // popover is open.
+    Reveal {
+        id: footReveal
+        edge: "bottom"
+        holding: app.draggingEntries || desk.soundOpen || desk.outputOpen
+        x: app.barMargin
+        y: app.height - height - app.barMargin
+        width: app.width - 2 * app.barMargin
         height: app.footH
-        onVisibleChanged: if (visible) Qt.callLater(() => WindowGroup.attach(app, footWin))
-        Pane {
-            id: footPane
-            edge: "bottom"
-            value: app.footH
-            onSized: v => app.bottomHeight = v
-            // —— The player's timeline ——
+        Panel {
             Timeline {
                 id: timeline
                 objectName: "timeline"
                 anchors.fill: parent
                 anchors.margins: 4
                 color: "transparent"
-                    tracks: app.trackRows
-                    textures: desk.textures
-                    followTrack: app.followTrack
-                    onPickSource: key => app.pickSource(key)
-                    onClearTrack: track => app.clearTrack(track)
-                    onTakeLive: key => mixer.takeLive(key)
-                    onBringUp: key => mixer.bringUp(key)
-                    keysInset: 0
-                    // Done once the drop is over: the rows are made anew by it.
-                    onDropEntries: (ids, track, append) => Qt.callLater(append ? app.placeOn : app.replaceOn, ids, track)
-                    onDropFiles: (urls, track, append) => Qt.callLater(app.dropFilesOn, urls, track, append)
-                    onRemoveEntry: id => Qt.callLater(app.takeOff, id)
-                    setId: app.currentSet ? app.currentSet.id : ""
-                    setName: app.currentSet ? app.currentSet.name : ""
-                    running: app.running
-                    phase: app.phase
-                    player: app
+                tracks: app.trackRows
+                textures: desk.textures
+                followTrack: app.followTrack
+                onPickSource: key => app.pickSource(key)
+                onClearTrack: track => app.clearTrack(track)
+                onTakeLive: key => mixer.takeLive(key)
+                onBringUp: key => mixer.bringUp(key)
+                keysInset: 0
+                // Done once the drop is over: the rows are made anew by it.
+                onDropEntries: (ids, track, append) => Qt.callLater(append ? app.placeOn : app.replaceOn, ids, track)
+                onDropFiles: (urls, track, append) => Qt.callLater(app.dropFilesOn, urls, track, append)
+                onRemoveEntry: id => Qt.callLater(app.takeOff, id)
+                setId: app.currentSet ? app.currentSet.id : ""
+                setName: app.currentSet ? app.currentSet.name : ""
+                running: app.running
+                phase: app.phase
+                player: app
             }
-            // 声学追踪, on the track bar beside its three keys.
             FollowStrip {
                 id: strip
                 app: app
                 barHost: timeline.followHost
             }
-            // An entry or file carried over from the library (in the
-            // picture's window) while the pointer is over this window.
-            Rectangle {
-                visible: app.draggingEntries && app.ghostHere
-                z: 1000
-                x: app.ghostAt.x - width / 2
-                y: app.ghostAt.y - height / 2
-                width: Math.min(260, ghostFar.implicitWidth + 24)
-                height: 30
-                radius: Theme.radius
-                color: Theme.raised
-                border.width: 1
-                border.color: Theme.line
-                opacity: 0.92
-                Text {
-                    id: ghostFar
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, 236)
-                    text: entryGhost.title
-                    font.pixelSize: Theme.sizeSm
-                    font.weight: Font.Medium
-                    color: Theme.text
-                    elide: Text.ElideRight
+            MouseArea {
+                z: 100
+                width: parent.width
+                height: 6
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: Qt.SizeVerCursor
+                property real from: 0
+                property real base: 0
+                onPressed: m => {
+                    from = mapToGlobal(m.x, m.y).y
+                    base = app.footH
                 }
+                onPositionChanged: m => {
+                    if (pressed)
+                        app.bottomHeight = Math.round(base - (mapToGlobal(m.x, m.y).y - from))
+                }
+                onDoubleClicked: app.bottomHeight = 0
             }
         }
     }
 
-    // A companion window's ground: rounded, its edge drawn (it floats over
-    // the desktop). Pressed where nothing else takes the press it moves the
-    // three windows together; its far edge (`edge`: "right" or "bottom")
-    // sizes it: sized(value), 0 on a double-click.
-    component Pane: Rectangle {
-        id: pane
-        property string edge: "right"
-        property real value: 0
-        signal sized(real value)
+    // At the top: the top bar (on macOS in the title bar's row, beside the
+    // window's own buttons, which come out with it).
+    Reveal {
+        id: topReveal
+        edge: "top"
+        holding: topBar.holding
+        width: app.width
+        height: topBar.implicitHeight
+        TopBar {
+            id: topBar
+            anchors.fill: parent
+            inset: app.visibility === Window.FullScreen ? 0 : app.titleInset
+            titleHeight: app.visibility === Window.FullScreen ? 0 : app.titleHeight
+            // Projecting or not is told by the output key (red while it projects).
+            status: app.running ? app.phaseText(app.phase) : ""
+            drawerOpen: app.libraryShown
+            onToggleDrawer: app.libraryShown = !app.libraryShown
+        }
+    }
+
+    // A bar over the picture at one edge of the window: out while the
+    // pointer is at that edge, or over the bar once it is out, or while it
+    // is `holding` or `pinned`; away a moment after none of that holds.
+    component Reveal: Item {
+        id: rv
+        property string edge: "bottom"
+        property bool holding: false
+        property bool pinned: false
+        property bool shown: false
+        function wanted() {
+            if (pinned || holding || app.barsForced)
+                return true
+            if (!app.pointerIn)
+                return false
+            const p = app.pointer
+            const reach = 10
+            if (edge === "top" ? p.y < reach : edge === "bottom" ? p.y > app.height - reach
+                    : edge === "left" ? p.x < reach : p.x > app.width - reach)
+                return true
+            const m = 24
+            return shown && p.x >= x - m && p.x <= x + width + m && p.y >= y - m && p.y <= y + height + m
+        }
+        function update() {
+            if (wanted()) {
+                hideLater.stop()
+                shown = true
+            } else if (shown && !hideLater.running) {
+                hideLater.restart()
+            }
+        }
+        onHoldingChanged: update()
+        onPinnedChanged: update()
+        Timer {
+            id: hideLater
+            interval: 500
+            onTriggered: if (!rv.wanted()) rv.shown = false
+        }
+        z: 800
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+        enabled: shown
+        Behavior on opacity { NumberAnimation { duration: Theme.quick } }
+    }
+    // A bar's ground: rounded, its edge drawn (it floats over the picture).
+    component Panel: Rectangle {
         anchors.fill: parent
         radius: Theme.radiusLg
         color: Theme.bg
         border.width: 1
         border.color: Theme.line
-        MouseArea {
-            anchors.fill: parent
-            property point from
-            property point base
-            onPressed: m => {
-                from = mapToGlobal(m.x, m.y)
-                base = Qt.point(app.x, app.y)
-            }
-            onPositionChanged: m => {
-                if (!pressed)
-                    return
-                const p = mapToGlobal(m.x, m.y)
-                app.x = Math.round(base.x + p.x - from.x)
-                app.y = Math.round(base.y + p.y - from.y)
-            }
-        }
-        MouseArea {
-            readonly property bool across: pane.edge === "right"
-            z: 100
-            x: across ? parent.width - 6 : 0
-            y: across ? 0 : parent.height - 6
-            width: across ? 6 : parent.width
-            height: across ? parent.height : 6
-            hoverEnabled: true
-            preventStealing: true
-            cursorShape: across ? Qt.SizeHorCursor : Qt.SizeVerCursor
-            property real from: 0
-            property real base: 0
-            onPressed: m => {
-                const p = mapToGlobal(m.x, m.y)
-                from = across ? p.x : p.y
-                base = pane.value
-            }
-            onPositionChanged: m => {
-                if (!pressed)
-                    return
-                const p = mapToGlobal(m.x, m.y)
-                pane.sized(Math.round(base + (across ? p.x : p.y) - from))
-            }
-            onDoubleClicked: pane.sized(0)
-        }
     }
 
-    // The three windows laid out on the screen the picture's window is on:
-    // the picture as large as it can be with the side at its least and the
-    // timeline at its least, the timeline taking what height is left, the
-    // three in the middle across. At start, and in place of maximising.
+    // Laid out at start: as large as the screen allows, the picture's shape.
     function fitToScreen() {
         const r = WindowGroup.available(app)
         const a = canvas.aspect
-        const g = app.windowGap
-        // The system's title bar over the picture's window (where it keeps it).
         const top = app.titleHeight > 0 ? 0 : 32
-        const least = timeline.leastHeight + 2 * Theme.gap
-        const w = Math.max(480, Math.min(r.width - 2 * g - app.sideW, (r.height - top - 2 * g - least) * a))
-        const h = Math.round(w / a)
-        app.visibility = Window.Windowed
-        app.maximumWidth = 16777215
-        app.maximumHeight = 16777215
+        const w = Math.max(app.minimumWidth, Math.min(r.width, (r.height - top) * a))
         app.width = Math.round(w)
-        app.height = h
-        app.bottomHeight = Math.max(least, Math.floor(r.height - top - h - 2 * g))
-        app.x = Math.round(r.x + (r.width - (w + g + app.sideW)) / 2)
-        app.y = Math.round(r.y + top + g / 2)
+        app.height = Math.round(w / a)
+        app.x = Math.round(r.x + (r.width - w) / 2)
+        app.y = Math.round(r.y + top)
     }
-    // The three are never cut by the screen's edges: whenever the picture's
-    // window is moved or sized, the side or the timeline sized, or the
-    // window goes to another screen, a moment later the picture's window is
-    // made smaller if the three do not fit, and the three are moved back
-    // inside if they reach past an edge.
-    function keepOnScreen() {
-        if (app.visibility !== Window.Windowed)
-            return
-        const r = WindowGroup.available(app)
-        const a = canvas.aspect
-        const g = app.windowGap
-        const top = app.titleHeight > 0 ? 0 : 32
-        const maxW = Math.max(app.minimumWidth, Math.min(r.width - g - app.sideW, (r.height - top - g - app.footH) * a))
-        app.maximumWidth = Math.ceil(maxW)
-        app.maximumHeight = Math.ceil(maxW / a)
-        if (app.width > maxW + 1 || app.height > maxW / a + 1) {
-            app.width = Math.floor(maxW)
-            app.height = Math.floor(maxW / a)
-        }
-        const totalW = app.width + g + app.sideW
-        const totalH = app.height + g + app.footH
-        const x = Math.max(r.x, Math.min(r.x + r.width - totalW, app.x))
-        const y = Math.max(r.y + top, Math.min(r.y + r.height - totalH, app.y))
-        if (Math.abs(x - app.x) >= 1)
-            app.x = Math.round(x)
-        if (Math.abs(y - app.y) >= 1)
-            app.y = Math.round(y)
-    }
-    Timer {
-        id: keepTimer
-        interval: 300
-        onTriggered: app.keepOnScreen()
-    }
-    onXChanged: keepTimer.restart()
-    onYChanged: keepTimer.restart()
-    onWidthChanged: keepTimer.restart()
-    onHeightChanged: keepTimer.restart()
-    onSideWChanged: keepTimer.restart()
-    onFootHChanged: keepTimer.restart()
-    onScreenChanged: keepTimer.restart()
     onWindowKeysShownChanged: Qt.callLater(() => WindowGroup.showKeys(app, app.windowKeysShown))
     Connections {
         target: desk
@@ -1356,32 +1273,20 @@ ApplicationWindow {
         app.entryDragMove(at)
         app.draggingEntries = true
     }
-    // Over the timeline's window the drag is the timeline's to judge (an
-    // internal drag stays in its window): where the pointer is there.
-    property bool ghostHere: false
-    property point ghostAt
     function entryDragMove(at) {
         entryGhost.x = at.x - entryGhost.width / 2
         entryGhost.y = at.y - entryGhost.height / 2
-        const gx = app.x + at.x - footWin.x
-        const gy = app.y + at.y - footWin.y
-        app.ghostHere = footWin.visible && gx >= 0 && gy >= 0 && gx < footWin.width && gy < footWin.height
-        app.ghostAt = Qt.point(gx, gy)
-        timeline.dragFromAfar(app.ghostHere ? timeline.mapFromItem(footPane, gx, gy) : null, entryGhost.title)
+        app.pointer = at
+        app.pointerIn = true
+        app.updateBars()
     }
     function entryDragEnd(drop) {
         if (!app.draggingEntries)
             return
-        if (drop && app.ghostHere) {
-            entryGhost.Drag.cancel()
-            timeline.dropFromAfar(entryGhost.entryIds, entryGhost.fileUrls)
-        } else if (drop) {
+        if (drop)
             entryGhost.Drag.drop()
-        } else {
+        else
             entryGhost.Drag.cancel()
-        }
-        timeline.dragFromAfar(null, "")
-        app.ghostHere = false
         app.draggingEntries = false
     }
     // The drawer's list is made anew whenever an entry changes, the row a
@@ -1396,35 +1301,21 @@ ApplicationWindow {
             onPointChanged: if (active && app.draggingEntries) app.entryDragMove(point.scenePosition)
             onActiveChanged: if (!active && app.draggingEntries) app.entryDragEnd(true)
         }
-        // Where the pointer is, for the top bar (it only watches).
+        // Where the pointer is, for the bars over the picture (it only watches).
         HoverHandler {
             id: edgeHover
-            onPointChanged: app.updateTop()
-            onHoveredChanged: app.updateTop()
+            onPointChanged: {
+                app.pointer = point.position
+                app.pointerIn = hovered
+                app.updateBars()
+            }
+            onHoveredChanged: {
+                app.pointerIn = hovered
+                app.updateBars()
+            }
         }
     }
 
-    // —— The top bar, over the picture's top while the pointer is at the
-    // window's top edge (on macOS in the title bar's row, beside the
-    // window's own buttons, which come out with it) ——
-    TopBar {
-        id: topBar
-        parent: app.contentItem
-        z: 900
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        opacity: app.topShown ? 1 : 0
-        visible: opacity > 0
-        enabled: app.topShown
-        Behavior on opacity { NumberAnimation { duration: Theme.quick } }
-        inset: app.visibility === Window.FullScreen ? 0 : app.titleInset
-        titleHeight: app.visibility === Window.FullScreen ? 0 : app.titleHeight
-        // Projecting or not is told by the output key (red while it projects).
-        status: app.running ? app.phaseText(app.phase) : ""
-        drawerOpen: app.libraryShown
-        onToggleDrawer: app.libraryShown = !app.libraryShown
-    }
     Rectangle {
         id: entryGhost
         property var entryIds: []
@@ -1432,7 +1323,7 @@ ApplicationWindow {
         property string title: ""
         parent: app.contentItem
         z: 1000
-        visible: app.draggingEntries && !app.ghostHere
+        visible: app.draggingEntries
         width: Math.min(260, ghostText.implicitWidth + 24)
         height: 30
         radius: Theme.radius
@@ -1484,12 +1375,6 @@ ApplicationWindow {
     // as it was when minimised.
     property int shownAs: Window.Windowed
     onVisibilityChanged: {
-        // Maximised, the picture's window would leave the side and the
-        // timeline off the screen: the three are laid out to fill it instead.
-        if (app.visibility === Window.Maximized) {
-            Qt.callLater(app.fitToScreen)
-            return
-        }
         if (app.visibility !== Window.Minimized && app.visibility !== Window.Hidden)
             app.shownAs = app.visibility
     }

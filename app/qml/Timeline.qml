@@ -272,32 +272,6 @@ Rectangle {
         }
         return ""
     }
-    // A drag carried from another window (the library in the picture's
-    // window): `p` where the pointer is (this item's coordinates), or null
-    // once it is gone; then what it carried let go there.
-    function dragFromAfar(p, title) {
-        const q = p ? rowsBox.mapFromItem(line, p.x, p.y) : null
-        if (!q || q.x < 0 || q.y < 0 || q.x > rowsBox.width || q.y > rowsBox.height) {
-            dragging = false
-            return
-        }
-        dropTitle = title
-        dragX = q.x
-        dragY = q.y
-        dragWidth = rowsBox.width
-        dragging = true
-    }
-    function dropFromAfar(ids, urls) {
-        const z = dropZone
-        dragging = false
-        if (!z.kind)
-            return
-        const videos = Array.prototype.slice.call(urls || []).map(u => String(u)).filter(u => /\.(mp4|m4v|mkv|mov|webm)$/i.test(u))
-        if (ids && ids.length)
-            dropEntries(Array.prototype.slice.call(ids), z.track, z.append)
-        else if (videos.length)
-            dropFiles(videos, z.track, z.append)
-    }
     function land(drop) {
         const z = dropZone
         const src = drop.source

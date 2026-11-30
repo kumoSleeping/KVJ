@@ -453,10 +453,10 @@ ColumnLayout {
             // picture's shape, this room round it.
             readonly property real fitWidth: Math.max(1, Math.min(box.width - 2 * room, (box.height - 2 * room) * composer.aspect))
             readonly property real fitHeight: fitWidth / Math.max(0.2, composer.aspect)
-            // Where it is at full size: in the board's top left corner (the
-            // window's), what the board has over at its right or foot left.
-            readonly property real fitX: room
-            readonly property real fitY: room
+            // Where it is at full size: in the middle of the board (the
+            // window keeps the picture's shape, so against its edges).
+            readonly property real fitX: (box.width - fitWidth) / 2
+            readonly property real fitY: (box.height - fitHeight) / 2
             width: fitWidth * composer.zoom
             height: width / Math.max(0.2, composer.aspect)
             x: fitX + fitWidth * (1 - composer.zoom) / 2
