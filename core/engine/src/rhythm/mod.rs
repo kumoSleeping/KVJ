@@ -48,28 +48,71 @@ pub struct Tempo {
 /// The tempo sections of `path`, from `cache_dir` when made before. `None` when cancelled.
 pub fn load(path: &Path, cache_dir: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<Tempo>> {
     let signature = super::index::signature(path)?;
-    let cached = |revision: u32| cache_file(path, &signature, cache_dir, revision);
-    let file = cached(REVISION);
-    if let Some(tempo) = fs::read(&file).ok().and_then(|data| serde_json::from_slice(&data).ok()) {
-        return Ok(Some(tempo));
-    }
-    // One of revision 1 is as good: revision 2 (v0.4.0) only added beats, no
-    // longer kept (and ignored where a cache has them), so nothing is
-    // analysed again for them.
-    if let Some(tempo) = fs::read(cached(OLDEST_REVISION)).ok().and_then(|data| serde_json::from_slice(&data).ok()) {
+    if let Some(tempo) = read(path, &signature, cache_dir) {
         return Ok(Some(tempo));
     }
     let Some(tempo) = analyse(path, cancelled)? else {
         return Ok(None);
     };
+    store(path, &signature, cache_dir, &tempo);
+    Ok(Some(tempo))
+}
+
+/// The tempo kept for `path` as it is (`signature`), if there is one.
+pub(crate) fn read(path: &Path, signature: &str, cache_dir: &Path) -> Option<Tempo> {
+    // One of revision 1 is as good: revision 2 (v0.4.0) only added beats, no
+    // longer kept (and ignored where a cache has them), so nothing is
+    // analysed again for them.
+    [REVISION, OLDEST_REVISION].iter().find_map(|&revision| {
+        fs::read(cache_file(path, signature, cache_dir, revision))
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+    })
+}
+
+/// `tempo` kept for `path` as it is (`signature`), where `load` reads it.
+pub(crate) fn store(path: &Path, signature: &str, cache_dir: &Path, tempo: &Tempo) {
+    let file = cache_file(path, signature, cache_dir, REVISION);
     // A cache that cannot be written only costs the next analysis.
     let _ = fs::create_dir_all(cache_dir).and_then(|_| {
         // A name of its own: 提前分析 and the timeline may make the same one at once.
         let part = file.with_extension(format!("{}.part", crate::document::id()));
-        fs::write(&part, serde_json::to_vec(&tempo)?)?;
+        fs::write(&part, serde_json::to_vec(tempo)?)?;
         fs::rename(&part, &file)
     });
-    Ok(Some(tempo))
+}
+
+/// The tempo of a decode as it comes ([`crate::decode::stream_frames`]): what
+/// [`analyse`] makes of the same file.
+pub(crate) struct Builder {
+    resampler: Option<crate::decode::StreamResampler>,
+    onsets: v4::Onsets,
+    mono: Vec<f32>,
+    resampled: Vec<f32>,
+}
+
+impl Builder {
+    pub(crate) fn new() -> Self {
+        Self { resampler: None, onsets: v4::Onsets::new(), mono: Vec::new(), resampled: Vec::new() }
+    }
+    pub(crate) fn push(&mut self, sums: &[f32], channels: &[(usize, usize)], rate: u32) {
+        let resampler = self
+            .resampler
+            .get_or_insert_with(|| crate::decode::StreamResampler::new(rate, v4::Onsets::SAMPLE_RATE));
+        self.mono.clear();
+        crate::decode::frames_to_mono(sums, channels, &mut self.mono);
+        self.resampled.clear();
+        resampler.push(&self.mono, &mut self.resampled);
+        self.onsets.push(&self.resampled);
+    }
+    pub(crate) fn finish(mut self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<Tempo>> {
+        let resampler = self.resampler.ok_or_else(|| anyhow::anyhow!("解码结果为空"))?;
+        self.resampled.clear();
+        let emitted = resampler.finish(&mut self.resampled);
+        self.onsets.push(&self.resampled);
+        let duration = emitted as f64 / v4::Onsets::SAMPLE_RATE as f64;
+        Ok(self.onsets.finish(duration, true, cancelled).map(tempo_of))
+    }
 }
 
 fn cache_file(path: &Path, signature: &str, cache_dir: &Path, revision: u32) -> std::path::PathBuf {
@@ -83,11 +126,12 @@ pub(crate) fn cached(path: &Path, signature: &str, cache_dir: &Path) -> bool {
 }
 
 pub fn analyse(path: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<Tempo>> {
-    let Some(analysis) = v4::analyze(path, true, cancelled)? else {
-        return Ok(None);
-    };
+    Ok(v4::analyze(path, true, cancelled)?.map(tempo_of))
+}
+
+fn tempo_of(analysis: v4::RhythmAnalysis) -> Tempo {
     let regions: Vec<_> = analysis.segments.iter().map(|s| (s.start_seconds, s.end_seconds, s.bpm, s.confidence)).collect();
-    Ok(Some(Tempo { duration: analysis.duration, sections: sections(&regions, analysis.duration) }))
+    Tempo { duration: analysis.duration, sections: sections(&regions, analysis.duration) }
 }
 
 /// A section being built: the tempo is the mean over the parts that agreed on it.

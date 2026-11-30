@@ -46,33 +46,73 @@ pub fn analyze(
     precise: bool,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<RhythmAnalysis>> {
-    let fft = FftPlanner::<f32>::new().plan_fft_forward(FFT);
-    let mut pending = VecDeque::from(vec![0.; FFT / 2]);
-    let mut previous = vec![0f64; 64];
-    let mel = super::dsp::sparse_mel_filterbank(SR as f64, FFT, 64, 30., 11000.);
-    let mut buffer = vec![Complex::new(0., 0.); FFT];
-    let window: Vec<f32> = (0..FFT)
-        .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / FFT as f64).cos()) as f32)
-        .collect();
-    let mut features = Features::default();
-    let mut previous_energy = 0.;
-    let Some(duration) = crate::decode::stream_mono(path, SR, cancelled, |samples| {
-        pending.extend(samples);
-        while pending.len() >= FFT {
-            for i in 0..FFT {
-                buffer[i] = Complex::new(pending[i] * window[i], 0.);
+    let mut onsets = Onsets::new();
+    let Some(duration) = crate::decode::stream_mono(path, SR, cancelled, |samples| onsets.push(samples))? else {
+        return Ok(None);
+    };
+    Ok(onsets.finish(duration, precise, cancelled))
+}
+
+/// The multiband flux of mono PCM at [`SR`] as it comes.
+pub struct Onsets {
+    fft: std::sync::Arc<dyn rustfft::Fft<f32>>,
+    scratch: Vec<Complex<f32>>,
+    pending: VecDeque<f32>,
+    previous: Vec<f64>,
+    mel: std::sync::Arc<[super::dsp::SparseMelBand]>,
+    /// The bins the bands read, and each one's magnitude this frame.
+    bins: usize,
+    magnitude: Vec<f64>,
+    buffer: Vec<Complex<f32>>,
+    window: Vec<f32>,
+    features: Features,
+    previous_energy: f64,
+}
+
+impl Onsets {
+    pub const SAMPLE_RATE: u32 = SR;
+    pub fn new() -> Self {
+        let fft = FftPlanner::<f32>::new().plan_fft_forward(FFT);
+        let mel = super::dsp::sparse_mel_filterbank(SR as f64, FFT, 64, 30., 11000.);
+        let bins = mel.iter().map(|b| b.start_bin + b.weights.len()).max().unwrap_or(0).min(FFT);
+        Self {
+            scratch: vec![Complex::new(0., 0.); fft.get_inplace_scratch_len()],
+            fft,
+            pending: VecDeque::from(vec![0.; FFT / 2]),
+            previous: vec![0f64; 64],
+            mel,
+            bins,
+            magnitude: vec![0.; bins],
+            buffer: vec![Complex::new(0., 0.); FFT],
+            window: (0..FFT)
+                .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / FFT as f64).cos()) as f32)
+                .collect(),
+            features: Features::default(),
+            previous_energy: 0.,
+        }
+    }
+    pub fn push(&mut self, samples: &[f32]) {
+        self.pending.extend(samples);
+        while self.pending.len() >= FFT {
+            let (front, back) = self.pending.as_slices();
+            for ((slot, &x), &w) in self.buffer.iter_mut().zip(front.iter().chain(back)).zip(&self.window) {
+                *slot = Complex::new(x * w, 0.);
             }
-            fft.process(&mut buffer);
+            self.fft.process_with_scratch(&mut self.buffer, &mut self.scratch);
+            // Neighbouring bands share bins: each bin's magnitude once.
+            for (m, v) in self.magnitude.iter_mut().zip(&self.buffer[..self.bins]) {
+                *m = v.norm() as f64;
+            }
             let mut bands = [0.; 3];
-            for (i, band) in mel.iter().enumerate() {
+            for (i, band) in self.mel.iter().enumerate() {
                 let energy: f64 = band
                     .weights
                     .iter()
-                    .enumerate()
-                    .map(|(j, &w)| buffer[band.start_bin + j].norm() as f64 * w as f64)
+                    .zip(&self.magnitude[band.start_bin..])
+                    .map(|(&w, &m)| m * w as f64)
                     .sum();
                 let value = (1. + energy * 10.).ln();
-                let delta = (value - previous[i]).max(0.);
+                let delta = (value - self.previous[i]).max(0.);
                 bands[if i < 10 {
                     0
                 } else if i < 40 {
@@ -80,29 +120,28 @@ pub fn analyze(
                 } else {
                     2
                 }] += delta;
-                previous[i] = value;
+                self.previous[i] = value;
             }
-            features.onset.push(bands[0] + bands[1] + bands[2]);
-            features.low.push(bands[0]);
+            self.features.onset.push(bands[0] + bands[1] + bands[2]);
+            self.features.low.push(bands[0]);
             // A short centered energy window locates the physical attack. Spectral flux uses
             // a longer window and can precede the transient by tens of milliseconds.
-            let energy = pending
-                .iter()
-                .skip(FFT / 2 - HOP / 2)
-                .take(HOP)
+            let energy = self
+                .pending
+                .range(FFT / 2 - HOP / 2..FFT / 2 - HOP / 2 + HOP)
                 .map(|&v| (v as f64).powi(2))
                 .sum::<f64>()
                 / HOP as f64;
             let energy = (1. + energy * 1000.).ln();
-            features.attack.push((energy - previous_energy).max(0.));
-            previous_energy = energy;
-            pending.drain(..HOP);
+            self.features.attack.push((energy - self.previous_energy).max(0.));
+            self.previous_energy = energy;
+            self.pending.drain(..HOP);
         }
-    })?
-    else {
-        return Ok(None);
-    };
-    Ok(track(features, duration, precise, cancelled))
+    }
+    /// The analysis of what was pushed, `duration` seconds of it; None when cancelled.
+    pub fn finish(self, duration: f64, precise: bool, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<RhythmAnalysis> {
+        track(self.features, duration, precise, cancelled)
+    }
 }
 
 fn candidates(env: &[f64], low: &[f64], count: usize) -> Vec<(f64, f64)> {

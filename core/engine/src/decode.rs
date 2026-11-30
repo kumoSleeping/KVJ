@@ -749,6 +749,24 @@ mod tests {
     }
 
     #[test]
+    fn streamed_resampling_is_the_whole_resampled_sample_for_sample() {
+        let input: Vec<f32> = (0..50_000).map(|i| (i as f32 * 0.013).sin() * 0.7 + ((i * 7919) % 101) as f32 / 300.).collect();
+        for (from, to) in [(48_000, 8_000), (44_100, 22_050), (48_000, 22_050), (44_100, 8_000), (8_000, 8_000)] {
+            let whole = resample_mono(&input, from, to);
+            for piece in [1, 7, 1024, 4096, 60_000] {
+                let mut stream = StreamResampler::new(from, to);
+                let mut out = Vec::new();
+                for chunk in input.chunks(piece) {
+                    stream.push(chunk, &mut out);
+                }
+                assert_eq!(stream.finish(&mut out), whole.len());
+                assert!(out.iter().zip(&whole).all(|(a, b)| a.to_bits() == b.to_bits()), "{from}→{to} in {piece}s");
+                assert_eq!(out.len(), whole.len());
+            }
+        }
+    }
+
+    #[test]
     fn same_rate_is_a_passthrough() {
         let input: Vec<f32> = vec![1.0, 2.0, 3.0];
         assert_eq!(resample_mono(&input, 22050, 22050), input);
@@ -855,66 +873,214 @@ pub fn stream_mono(
     cancelled: &(dyn Fn() -> bool + Sync),
     mut consume: impl FnMut(&[f32]),
 ) -> Result<Option<f64>> {
-    use std::collections::VecDeque;
+    anyhow::ensure!(target_sr > 0, "采样率无效");
+    let mut mono = Vec::new();
+    let mut resampler: Option<StreamResampler> = None;
+    let mut output = Vec::new();
+    let streamed = stream_frames(path, cancelled, |frames, channels, rate| {
+        let resampler = resampler.get_or_insert_with(|| StreamResampler::new(rate, target_sr));
+        mono.clear();
+        frames_to_mono(frames, channels, &mut mono);
+        output.clear();
+        resampler.push(&mono, &mut output);
+        consume(&output);
+        true
+    })?;
+    if streamed.is_none() {
+        return Ok(None);
+    }
+    let resampler = resampler.context("解码结果为空")?;
+    output.clear();
+    let emitted = resampler.finish(&mut output);
+    consume(&output);
+    Ok(Some(emitted as f64 / target_sr as f64))
+}
+
+/// A packet's channel sums as the analyses' mono: −3 dB a channel pair like
+/// ffmpeg's `-ac 1` (see [`decode_audio_from`]), what is not a number silent.
+pub(crate) fn frames_to_mono(sums: &[f32], channels: &[(usize, usize)], out: &mut Vec<f32>) {
+    let mut from = 0;
+    for &(to, ch) in channels {
+        let gain = (ch as f32).sqrt();
+        out.extend(sums[from..to].iter().map(|&v| {
+            let v = v / gain;
+            if v.is_finite() { v } else { 0. }
+        }));
+        from = to;
+    }
+}
+
+/// One decode of the file's first audio track, the way every analysis here
+/// reads it: per packet the sum of each frame's channels (unscaled), as
+/// `(end, channels)` runs over them, and the track's rate. A damaged packet
+/// is passed over, a read error ends the track; `consume` returning false,
+/// or `cancelled`, stops it (None).
+pub(crate) fn stream_frames(
+    path: &Path,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    mut consume: impl FnMut(&[f32], &[(usize, usize)], u32) -> bool,
+) -> Result<Option<()>> {
     use symphonia::core::errors::Error;
-    if cancelled() { return Ok(None); }
-    anyhow::ensure!(target_sr>0,"采样率无效");
+    if cancelled() {
+        return Ok(None);
+    }
+    // What symphonia cannot read is read from the WAV the system made of it.
     let source = crate::system_sound::source(path);
-    let input = MediaSourceStream::new(Box::new(File::open(&source)?), Default::default());
+    let input = MediaSourceStream::new(
+        Box::new(File::open(&source).with_context(|| format!("打开音频失败：{}", path.display()))?),
+        Default::default(),
+    );
     let mut hint = Hint::new();
-    if let Some(ext) = source.extension().and_then(|s| s.to_str()) { hint.with_extension(ext); }
-    let probe = symphonia::default::get_probe().format(&hint, input,
-        &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())?;
+    if let Some(ext) = source.extension().and_then(|s| s.to_str()) {
+        hint.with_extension(ext);
+    }
+    let probe = symphonia::default::get_probe()
+        .format(&hint, input, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
+        .with_context(|| format!("无法识别音频格式：{}", path.display()))?;
     let mut format = probe.format;
     let track = format.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).context("没有音轨")?;
     let id = track.id;
     let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())?;
-    let mut source_sr = 0;
-    let mut mono = VecDeque::<f32>::new();
-    let (mut origin, mut total, mut base, mut phase, mut emitted) = (0usize, 0usize, 0usize, 0usize, 0usize);
-    let mut kernel: Option<Arc<SincKernel>> = None;
+    let mut rate = 0;
+    let mut buffer: Option<SampleBuffer<f32>> = None;
+    let mut sums = Vec::new();
     loop {
-        if cancelled() { return Ok(None); }
+        if cancelled() {
+            return Ok(None);
+        }
         let packet = match format.next_packet() {
-            Ok(p) => Some(p),
-            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => None,
-            Err(e) => return Err(e.into()),
+            Ok(p) => p,
+            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(Error::ResetRequired) => break,
+            Err(e) => {
+                tracing::debug!("读取音频包结束：{e}");
+                break;
+            }
         };
-        let eof = packet.is_none();
-        if let Some(packet) = packet {
-            if packet.track_id() != id { continue; }
-            let audio = decoder.decode(&packet)?;
-            let spec = *audio.spec();
-            if source_sr == 0 { source_sr = spec.rate; kernel = Some(sinc_kernel(source_sr, target_sr)); }
-            if source_sr != spec.rate { bail!("音轨中途改变采样率"); }
-            let mut samples = SampleBuffer::<f32>::new(audio.capacity() as u64, spec);
-            samples.copy_interleaved_ref(audio);
-            let channels = spec.channels.count().max(1);
-            for frame in samples.samples().chunks(channels) {
-                let v = frame.iter().copied().sum::<f32>() / (channels as f32).sqrt();
-                mono.push_back(if v.is_finite() { v } else { 0. }); total += 1;
-            }
+        if packet.track_id() != id {
+            continue;
         }
-        let Some(k) = &kernel else { bail!("解码结果为空"); };
-        let limit = (total as u128 * target_sr as u128 / source_sr as u128) as usize;
-        let mut output = Vec::new();
-        while emitted < limit && (eof || base + (RESAMPLE_TAPS as usize) < total) {
-            if emitted % 2048 == 0 && cancelled() { return Ok(None); }
-            let first = base as i64 - RESAMPLE_TAPS + 1;
-            let weights = &k.weights[phase * RESAMPLE_KERNEL_WIDTH..(phase + 1) * RESAMPLE_KERNEL_WIDTH];
-            let mut value = 0.;
-            for (offset, weight) in weights.iter().enumerate() {
-                let index = (first + offset as i64).clamp(0, total as i64 - 1) as usize;
-                value += mono[index - origin] as f64 * weight;
+        let audio = match decoder.decode(&packet) {
+            Ok(audio) => audio,
+            Err(Error::DecodeError(e)) => {
+                tracing::debug!("跳过损坏的音频包：{e}");
+                continue;
             }
-            output.push(value as f32); emitted += 1;
-            base += k.base_step; phase += k.phase_step;
-            if phase >= k.phase_count { phase -= k.phase_count; base += 1; }
+            Err(e) => {
+                tracing::debug!("解码结束：{e}");
+                break;
+            }
+        };
+        let spec = *audio.spec();
+        // A rate of 0 would make endless columns and divide by zero.
+        anyhow::ensure!(spec.rate > 0, "音轨采样率无效");
+        if rate == 0 {
+            rate = spec.rate;
         }
-        consume(&output);
-        let discard = base.saturating_sub(RESAMPLE_TAPS as usize).saturating_sub(origin).min(mono.len());
-        mono.drain(..discard); origin += discard;
-        if eof { break; }
+        anyhow::ensure!(rate == spec.rate, "音轨中途改变采样率");
+        let channels = spec.channels.count().max(1);
+        // Bounded: a malformed packet's size must not reach an allocation that aborts the app.
+        let interleaved = copy_audio_packet(&mut buffer, audio)?;
+        sums.clear();
+        sums.extend(interleaved.chunks(channels).map(|f| f.iter().sum::<f32>()));
+        if sums.is_empty() {
+            continue;
+        }
+        if !consume(&sums, &[(sums.len(), channels)], rate) {
+            return Ok(None);
+        }
     }
-    Ok(Some(emitted as f64 / target_sr as f64))
+    anyhow::ensure!(rate > 0, "解码结果为空（文件可能没有音轨）");
+    Ok(Some(()))
+}
+
+/// [`resample_mono`] over input that comes in pieces: the output of the
+/// pieces put together is that of the whole, sample for sample, while only
+/// the kernel's overlap stays behind.
+pub(crate) struct StreamResampler {
+    kernel: Option<Arc<SincKernel>>,
+    /// Input from absolute sample `origin` on.
+    input: Vec<f32>,
+    origin: usize,
+    total: usize,
+    from_sr: u32,
+    to_sr: u32,
+    base: usize,
+    phase: usize,
+    emitted: usize,
+}
+
+impl StreamResampler {
+    pub(crate) fn new(from_sr: u32, to_sr: u32) -> Self {
+        assert!(from_sr > 0 && to_sr > 0, "重采样率必须非零");
+        Self {
+            kernel: (from_sr != to_sr).then(|| sinc_kernel(from_sr, to_sr)),
+            input: Vec::new(),
+            origin: 0,
+            total: 0,
+            from_sr,
+            to_sr,
+            base: 0,
+            phase: 0,
+            emitted: 0,
+        }
+    }
+    /// What `input` lets out now, onto `out`.
+    pub(crate) fn push(&mut self, input: &[f32], out: &mut Vec<f32>) {
+        self.total += input.len();
+        let Some(kernel) = self.kernel.clone() else {
+            out.extend_from_slice(input);
+            self.emitted += input.len();
+            return;
+        };
+        self.input.extend_from_slice(input);
+        self.run(&kernel, false, out);
+    }
+    /// The rest, the last samples held at the end; the samples let out in all.
+    pub(crate) fn finish(mut self, out: &mut Vec<f32>) -> usize {
+        if let Some(kernel) = self.kernel.clone() {
+            self.run(&kernel, true, out);
+        }
+        self.emitted
+    }
+    fn run(&mut self, kernel: &SincKernel, end: bool, out: &mut Vec<f32>) {
+        let limit = ((self.total as u128 * self.to_sr as u128) / self.from_sr as u128) as usize;
+        let width = RESAMPLE_KERNEL_WIDTH as i64;
+        let (total, origin) = (self.total as i64, self.origin as i64);
+        while self.emitted < limit {
+            let first = self.base as i64 - RESAMPLE_TAPS + 1;
+            // Its right context has not come yet.
+            if !end && first + width > total {
+                break;
+            }
+            let weights = &kernel.weights[self.phase * RESAMPLE_KERNEL_WIDTH..(self.phase + 1) * RESAMPLE_KERNEL_WIDTH];
+            let mut value = 0.0;
+            if first >= 0 && first + width <= total {
+                let at = (first - origin) as usize;
+                for (&sample, &weight) in self.input[at..at + RESAMPLE_KERNEL_WIDTH].iter().zip(weights) {
+                    value += sample as f64 * weight;
+                }
+            } else {
+                for (offset, &weight) in weights.iter().enumerate() {
+                    let source = (first + offset as i64).clamp(0, total - 1);
+                    value += self.input[(source - origin) as usize] as f64 * weight;
+                }
+            }
+            out.push(value as f32);
+            self.emitted += 1;
+            self.base += kernel.base_step;
+            self.phase += kernel.phase_step;
+            if self.phase >= kernel.phase_count {
+                self.phase -= kernel.phase_count;
+                self.base += 1;
+            }
+        }
+        // Keep from the next output's first tap on (and the last sample, which the end repeats).
+        let keep_from = (self.base as i64 - RESAMPLE_TAPS + 1).clamp(0, (total - 1).max(0)) as usize;
+        let drop = keep_from.saturating_sub(self.origin).min(self.input.len());
+        if drop > 0 {
+            self.input.drain(..drop);
+            self.origin += drop;
+        }
+    }
 }
