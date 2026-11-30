@@ -122,6 +122,14 @@ ApplicationWindow {
         onTriggered: app.topShown = app.topWanted
     }
     property bool windowKeysShown: topShown || visibility === Window.FullScreen
+    // The side's width and the timeline's height as dragged; 0: the window's.
+    property real sideWidth: 0
+    property real bottomHeight: 0
+    Settings {
+        category: "layout"
+        property alias sideWidth: app.sideWidth
+        property alias bottomHeight: app.bottomHeight
+    }
     property bool titleReachesContent: false
 
     // The player's keys, always on: ←/→, A/D or 4/6 on
@@ -1009,62 +1017,70 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        // The canvas across the whole width. Everything is laid out from
-        // the picture: it is the projection's shape and as large as the
-        // window allows once the rails at the right and the timeline at its
-        // least have their room; what is left over goes to the timeline
-        // (taller) or to the column at the right (声学追踪's settings, when
-        // they fit beside the picture). The library is a drawer over the
-        // picture's left.
+        // Three blocks that move together, each only sized: the picture
+        // (the board) at the top left, against the window's edges; the side
+        // at its right (声学追踪's settings, when they fit, and the rails);
+        // the timeline across the foot. The gaps between them are dragged
+        // to size them (a double-click gives the sizes back to the window);
+        // by itself the window makes the picture as large as it can with
+        // the side at its least and the timeline at its least. The library
+        // is a drawer over the picture's left.
         Item {
             id: canvas
             Layout.fillWidth: true
-            Layout.preferredHeight: pictureH + 2 * mixer.room + Theme.gap
+            Layout.fillHeight: true
             readonly property real aspect: Math.max(0.2, desk.aspect)
-            // The picture against the window's left and top edges (its
-            // corner rounded off by the window's own); the board's zoom
-            // takes it off them.
-            readonly property real roomW: app.width - 2 * Theme.gap - rails.implicitWidth - 2 * mixer.room
-            readonly property real roomH: app.height - timeline.leastHeight - Theme.gap - 2 * mixer.room
-            readonly property real pictureW: Math.max(240, Math.min(roomW, roomH * aspect))
-            readonly property real pictureH: pictureW / aspect
-            // The width left beside the picture, and whether 声学追踪's
-            // column fits in it (else its settings fold into ⋯).
-            readonly property real spare: roomW - pictureW
-            readonly property bool sideShown: spare >= 200 + Theme.gap
+            // The side's width: as set by dragging, else what the picture
+            // leaves (never less than the rails, nor so much the picture
+            // has under 320).
+            readonly property real leastSide: rails.implicitWidth + Theme.gap
+            readonly property real autoSide: app.width - Theme.gap - Math.max(320, Math.min(app.width - Theme.gap - leastSide,
+                                                     (app.height - timeline.leastHeight - Theme.gap) * aspect))
+            readonly property real sideW: Math.max(leastSide, Math.min(app.width - Theme.gap - 320,
+                                                     app.sideWidth > 0 ? app.sideWidth : autoSide))
+            // 声学追踪's column fits beside the rails (else its settings fold into ⋯).
+            readonly property bool sideShown: sideW - rails.implicitWidth - Theme.gap >= 200
 
+            // —— The board: the picture as the audience will see it and
+            // where it is made ——
+            Composer {
+                id: mixer
+                x: 0
+                y: 0
+                width: canvas.width - canvas.sideW - Theme.gap
+                height: canvas.height
+                sources: app.sources
+                textures: desk.textures
+                aspect: desk.aspect
+                entry: projection.entry
+                output: desk
+                cameraIds: app.cameraIds
+                keysHost: timeline.keysHost
+                zoomHost: topBar.zoomSlot
+                onAddCamera: id => app.addCamera(id)
+                onRemoveCamera: key => app.removeCamera(key)
+            }
+
+            // The gap between the picture and the side, dragged to size them.
+            Splitter {
+                vertical: true
+                x: mixer.width
+                width: Theme.gap
+                height: canvas.height
+                value: canvas.sideW
+                sign: -1
+                onMoved: v => app.sideWidth = Math.max(canvas.leastSide, Math.min(app.width - Theme.gap - 320, v))
+                onReset: app.sideWidth = 0
+            }
+
+            // —— The side: 声学追踪's settings (its keys are on the
+            // timeline's track bar) when they fit, and the rails of the
+            // reactions and the effects at the window's right edge ——
             RowLayout {
-                anchors.fill: parent
-                anchors.rightMargin: Theme.gap
-                anchors.bottomMargin: Theme.gap
+                x: mixer.width + Theme.gap
+                width: canvas.sideW - Theme.gap
+                height: canvas.height
                 spacing: Theme.gap
-
-                // —— The board: the picture as the audience will see it and
-                // where it is made ——
-                Composer {
-                    id: mixer
-                    // The picture's width; all the width left over is the
-                    // column's at its right, when that is shown.
-                    Layout.fillWidth: !canvas.sideShown
-                    Layout.preferredWidth: canvas.pictureW + 2 * room
-                    Layout.minimumWidth: 240
-                    Layout.fillHeight: true
-                    sources: app.sources
-                    textures: desk.textures
-                    aspect: desk.aspect
-                    entry: projection.entry
-                    output: desk
-                    cameraIds: app.cameraIds
-                    keysHost: timeline.keysHost
-                    zoomHost: topBar.zoomSlot
-                    onAddCamera: id => app.addCamera(id)
-                    onRemoveCamera: key => app.removeCamera(key)
-                }
-
-                // —— At the right of the picture, when it has room: 声学追踪's
-                // settings (its keys are on the timeline's track bar). The
-                // picture is the window's one: no output monitor beside it
-                // (while changes wait for ✓ its edge flashes instead) ——
                 FollowStrip {
                     id: strip
                     visible: canvas.sideShown
@@ -1075,15 +1091,16 @@ ApplicationWindow {
                     app: app
                     barHost: timeline.followHost
                 }
-
-                // —— The reactions and the effects: two rails of keys at
-                // the window's right edge ——
+                Item {
+                    visible: !canvas.sideShown
+                    Layout.fillWidth: true
+                }
                 RowLayout {
                     id: rails
                     Layout.fillHeight: true
-                    Layout.topMargin: Math.max(Theme.gap, app.titleHeight)
                     Layout.fillWidth: false
-                    Layout.rightMargin: 4 - Theme.gap
+                    Layout.topMargin: Math.max(Theme.gap, app.titleHeight)
+                    Layout.rightMargin: 4
                     spacing: 4
                     Reactions {
                         Layout.fillHeight: true
@@ -1135,13 +1152,29 @@ ApplicationWindow {
             }
         }
 
+        // The gap between the picture and the timeline, dragged to size them.
+        Splitter {
+            vertical: false
+            Layout.fillWidth: true
+            Layout.preferredHeight: Theme.gap
+            value: timeline.setHeight
+            sign: -1
+            onMoved: v => app.bottomHeight = Math.max(timeline.leastHeight, Math.min(app.height - Theme.gap - 200, v))
+            onReset: app.bottomHeight = 0
+        }
+
         // —— The player's timeline, across the whole foot ——
         Timeline {
             id: timeline
             objectName: "timeline"
             Layout.fillWidth: true
-            // Whatever height the picture leaves.
-            Layout.fillHeight: true
+            // As set by dragging the gap over it, else whatever height the
+            // picture leaves at its largest.
+            readonly property real autoHeight: app.height - Theme.gap
+                - Math.min(app.width - Theme.gap - canvas.leastSide, (app.height - leastHeight - Theme.gap) * canvas.aspect) / canvas.aspect
+            readonly property real setHeight: Math.max(leastHeight, Math.min(app.height - Theme.gap - 200,
+                                                       app.bottomHeight > 0 ? app.bottomHeight : autoHeight))
+            Layout.preferredHeight: setHeight
             Layout.minimumHeight: leastHeight
             entries: app.mainEntries
             // Entries dragged from the drawer or files from the Finder

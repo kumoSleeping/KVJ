@@ -44,6 +44,7 @@ qt_add_qml_module(KVJ
         qml/Assistants.qml
         qml/Live.qml
         qml/Stage.qml
+        qml/Splitter.qml
         qml/StatusLight.qml
         qml/Sticker.qml
         qml/ImageSource.qml

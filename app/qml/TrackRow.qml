@@ -85,7 +85,8 @@ Item {
     // The keys' line, the previews under it, the whole row at a glance
     // under them, the ruler.
     readonly property int barHeight: 32
-    readonly property int previewHeight: 92
+    // The previews take no room: they stand over the bar and what is above it.
+    readonly property int previewHeight: 0
     // The room on the bar between the time and the play keys, in the row's
     // pixels (the Timeline puts 声学追踪's keys there).
     readonly property real freeLeft: timeText.x + timeText.width + 12
@@ -625,14 +626,16 @@ Item {
         // jump to it waits (placed by hand, not where the picture is), and
         // where listening hears the music (orange edge) while it does not
         // move the picture (监听, or 跟随 with 跳转 paused). A click goes there,
-        // dissolving as every jump does (渐变). Nothing shown, the band
-        // stays empty and keeps its room. ——
+        // dissolving as every jump does (渐变). They take no room: they
+        // stand on the bar, over what is above it, only while shown. ——
         Item {
             id: previews
             visible: !row.camera && row.main
-            y: row.barHeight
+            z: 40
+            // Standing on the whole-row bar, over the keys above it.
+            y: row.barHeight - height
             width: parent.width
-            height: row.previewHeight
+            height: 84
             readonly property real boxH: height - 8
             readonly property real boxW: Math.round(boxH * 16 / 9)
             function along(t) {

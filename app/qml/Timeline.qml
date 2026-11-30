@@ -63,7 +63,7 @@ Rectangle {
     property var tracks: []
     property SourceTextures textures: null
     property int followTrack: 0
-    readonly property int minRowHeight: 250
+    readonly property int minRowHeight: 168
     readonly property int rowHeight: Math.max(minRowHeight, Math.floor((height - 12 - topLineHeight - 4 + rowGap) / Math.max(1, rows.length) - rowGap))
     readonly property int mainRowHeight: rowHeight
     readonly property int rowGap: 6
@@ -405,6 +405,8 @@ Rectangle {
 
             Column {
                 id: rowColumn
+                // Over 声学追踪's keys, for the previews that stand over the bar.
+                z: 21
                 width: parent.width
                 spacing: line.rowGap
                 // By place: the host makes its rows afresh whenever a Set changes.
