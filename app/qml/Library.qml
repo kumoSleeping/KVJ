@@ -149,17 +149,20 @@ Item {
     // Videos' sound analysed ahead, into the caches on disk (Engine.analyse):
     // placed on a track while following, one so done is followed within
     // seconds, and nothing of it is held in memory meanwhile. A green dot
-    // before a row says it is done, an amber one that it is under way.
+    // before a row says it is done, an amber one that it is under way. One
+    // video at a time, from its menu: never a folder or the whole library.
     readonly property var analysis: Engine.analysis
     readonly property bool analysing: !!analysis.running
     readonly property string analysingUrl: analysis.currentUrl || ""
-    function analyse(urls) {
-        const videos = urls.filter(isVideo)
-        if (videos.length)
-            Engine.analyse(videos)
+    function analyse(url) {
+        if (isVideo(url))
+            Engine.analyse([url])
     }
 
+    // A folder's menu: only a folder of the list has one (移除).
     function folderMenu(url, root, item, x, y) {
+        if (!root)
+            return
         menu.url = url
         menu.root = root
         menu.popup(item, x, y)
@@ -169,27 +172,22 @@ Item {
         property string url: ""
         property bool root: false
         PopAction {
-            text: "提前分析这个文件夹里的视频"
-            onTriggered: Engine.analyse([menu.url])
-        }
-        PopAction {
             enabled: menu.root
             text: "从列表移除这个文件夹（文件不动）"
             onTriggered: lib.saveRoots(lib.roots.filter(r => r !== menu.url))
         }
     }
     function fileMenu(url, item, x, y) {
-        fileMenuBox.urls = selected[url] ? chosen : [url]
+        fileMenuBox.url = url
         fileMenuBox.popup(item, x, y)
     }
     PopMenu {
         id: fileMenuBox
-        property var urls: []
-        readonly property int videos: urls.filter(lib.isVideo).length
+        property string url: ""
         PopAction {
-            enabled: fileMenuBox.videos > 0
-            text: fileMenuBox.videos > 1 ? "提前分析选中的 " + fileMenuBox.videos + " 个视频" : "提前分析这个视频"
-            onTriggered: lib.analyse(fileMenuBox.urls)
+            enabled: lib.isVideo(fileMenuBox.url)
+            text: "提前分析这个视频"
+            onTriggered: lib.analyse(fileMenuBox.url)
         }
     }
     FolderDialog {
@@ -223,15 +221,6 @@ Item {
                 enabled: lib.roots.length > 0
                 tip: lib.anyOpen ? "全部收起" : "全部展开"
                 onClicked: lib.foldAll()
-            }
-            IconButton {
-                implicitWidth: 26
-                implicitHeight: 26
-                iconName: "sparkles"
-                enabled: lib.roots.length > 0
-                tip: "提前分析：把媒体库里全部视频的声音（跟随用的特征、波形、BPM）先算好存到硬盘，"
-                     + "演出时放上轨道几秒就能跟随，也不占内存。已分析的前面亮绿点；也可以右键文件夹或视频单独分析"
-                onClicked: Engine.analyse(lib.roots)
             }
             IconButton {
                 implicitWidth: 26

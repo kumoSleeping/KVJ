@@ -29,7 +29,7 @@
 | 追踪的轨道 | followed track | `track`（`view.track`） | 声学追踪只和这一条轨道上的素材比对，默认画面 1；别的轨道再像也不会被选中 |
 | 输入 | input | `audio_input` | 声学追踪听的声音：Master、系统声音或麦克风 |
 | 交接 | handover | — | 多位 DJ 换人：先把下一位的素材放上轨道，下一位放起来后再移出上一位的 |
-| 提前分析 | analyse ahead | `Engine.analyse`、`analysis.rs` | 演出前把媒体库里视频的声音特征、波形和 BPM 算好存到硬盘，放上轨道几秒就能跟随，也不占内存；已分析的前面亮绿点 |
+| 提前分析 | analyse ahead | `Engine.analyse`、`analysis.rs` | 演出前右键单个视频，把它的声音特征、波形和 BPM 算好存到硬盘，放上轨道几秒就能跟随，也不占内存；已分析的前面亮绿点 |
 
 ### 声音特征
 

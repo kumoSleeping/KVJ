@@ -49,9 +49,8 @@ minute of sound, up to 512 MiB, some fourteen hours): the rest of the library
 costs neither memory nor waiting. One placed during the show is indexed then,
 beside following, and followed once that is done (seconds if it was indexed
 before, else about as long as decoding its sound). To make that seconds for
-every video, analyse the library ahead (提前分析): the ✨ key over the folders
-(all of them), or a folder's or a chosen video's right-click menu. One video at
-a time, on a background thread, its sound is analysed into the caches on disk
+a video, analyse it ahead (提前分析) from its right-click menu, one video at a
+time (there is no analysing a folder or the whole library at once). In turn, on a background thread, its sound is analysed into the caches on disk
 (the features following indexes, the waveform and the tempo sections) and
 nothing of it is held in memory; a green dot before a row says the video is
 done (an amber one blinks on the one under way), and a line under the heading
