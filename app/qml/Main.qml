@@ -10,18 +10,20 @@ import KVJ
 // on macOS) with the light or dark look, and under
 // it the canvas, all on one plain ground: the board (the picture, made and
 // seen in one place, the panel of stickers, words and reactions and effects
-// out at its right when wanted), at the far right the audience's picture over
-// smart following, the Sets and their entries in a drawer over its left
-// side; across the whole foot the player's timeline, one track or two. While smart following is on it plays the
+// out at its right when wanted; the window's one picture, no output monitor
+// beside it), at the far right smart following's keys, the Sets and their entries in a drawer over its left
+// side; across the whole foot the player's timeline, its one track with the
+// cursor's and listening's previews over it. While smart following is on it plays the
 // picture from the music (where, and how fast) and the player's own keys rest;
 // paused or stopped, the player carries on from there. The projection window
 // shows only the picture.
 ApplicationWindow {
     id: app
-    width: Math.min(1480, Screen.desktopAvailableWidth)
-    height: Math.min(900, Screen.desktopAvailableHeight)
-    minimumWidth: 1180
-    minimumHeight: 680
+    // Made for a large screen: as much of it as it has, up to 2560 × 1440.
+    width: Math.min(2560, Screen.desktopAvailableWidth)
+    height: Math.min(1440, Screen.desktopAvailableHeight)
+    minimumWidth: 1280
+    minimumHeight: 760
     visible: true
     title: "KVJ"
     color: Theme.bg
@@ -230,6 +232,8 @@ ApplicationWindow {
             Engine.start(app.currentSet.id, app.device ? app.device.id : "auto", strip.channel, strip.roomMode, app.followTrack)
     }
     // 跳至此处: the player goes once to where following hears the music.
+    // 画面偏移 (kept by 声学追踪's column), for the timeline's listening preview.
+    readonly property real offsetMs: strip.offsetMs
     function jumpToMatch() {
         const p = app.followedPlayer
         const m = app.match
@@ -989,7 +993,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             inset: app.visibility === Window.FullScreen ? 0 : app.titleInset
             titleHeight: app.visibility === Window.FullScreen ? 0 : app.titleHeight
-            // Projecting or not is told by 输出预览's light, not here.
+            // Projecting or not is told by the output key (red while it projects).
             status: app.running ? app.phaseText(app.phase) : ""
             drawerOpen: app.libraryShown
             onToggleDrawer: app.libraryShown = !app.libraryShown
@@ -1040,63 +1044,21 @@ ApplicationWindow {
                         cameraIds: app.cameraIds
                         keysHost: timeline.keysHost
                         zoomHost: topBar.zoomSlot
-                        pictureTop: rightColumn.y + pgmHolder.y - y
                         onAddCamera: id => app.addCamera(id)
                         onRemoveCamera: key => app.removeCamera(key)
                     }
 
-                    // —— At the right: what the audience sees, small, over
-                    // smart following ——
+                    // —— At the right: smart following's keys and settings.
+                    // The picture is the board's alone: there is no output
+                    // monitor beside it (while changes wait for ✓ the board's
+                    // edge flashes instead), and where the cursor and
+                    // following are is shown over the timeline ——
                     ColumnLayout {
                         id: rightColumn
                         Layout.preferredWidth: strip.implicitWidth
                         Layout.fillWidth: false
                         Layout.fillHeight: true
                         spacing: Theme.gap
-
-                        // 输出预览: projecting or not, at its right.
-                        RowLayout {
-                            id: outHead
-                            Layout.fillWidth: true
-                            spacing: 6
-                            Heading {
-                                Layout.fillWidth: true
-                                text: "输出预览"
-                            }
-                            StatusLight {
-                                word: projection.visible ? "投屏中" : projection.waiting ? "已断开" : "未投屏"
-                                on: projection.visible
-                            }
-                        }
-                        // The program (PGM) as the projection draws it, the
-                        // stickers and effects on the air included; always
-                        // whole (声学追踪's picture gives way instead). The
-                        // board's picture lines up with its top.
-                        Item {
-                            id: pgmHolder
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: width / Math.max(0.2, desk.aspect)
-                            Layout.minimumHeight: width / Math.max(0.2, desk.aspect)
-                            Rectangle {
-                                width: Math.min(parent.width, parent.height * Math.max(0.2, desk.aspect))
-                                height: width / Math.max(0.2, desk.aspect)
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                color: "black"
-                                clip: true
-                                Stage {
-                                    id: pgmStage
-                                    anchors.fill: parent
-                                    lite: true
-                                    entry: projection.entry
-                                    Program {
-                                        anchors.fill: parent
-                                        now: pgmStage.now
-                                        textures: desk.textures
-                                        operator: true
-                                    }
-                                }
-                            }
-                        }
 
                         // —— Smart following: one, on the track chosen in it ——
                         // Nothing here is squeezed: short of room, what is
@@ -1107,8 +1069,7 @@ ApplicationWindow {
                             // Against the room the canvas has (the column itself
                             // grows with what it holds), after each layout pass.
                             function refold() {
-                                compact = canvas.height - 2 * Theme.gap < outHead.implicitHeight + rightColumn.width / Math.max(0.2, desk.aspect)
-                                                                          + fullHeight + 2 * rightColumn.spacing
+                                compact = canvas.height - 2 * Theme.gap < fullHeight
                             }
                             onFullHeightChanged: Qt.callLater(refold)
                             Component.onCompleted: Qt.callLater(refold)
@@ -1121,7 +1082,6 @@ ApplicationWindow {
                                 function onWidthChanged() { Qt.callLater(strip.refold) }
                             }
                             app: app
-                            surface: projection.surface
                             rowHeight: timeline.mainRowHeight
                         }
                         Item { Layout.fillHeight: true }

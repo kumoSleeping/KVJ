@@ -10,7 +10,9 @@ import KVJ
 // then what drives this track's player: play and pause, where it is, its
 // cursor and the key that plays from it, the speed with − / + and 复原, what
 // happens after its last entry, and 投放 画面 N, the quick cut), under them
-// the whole row at a glance, then the row's ruler and its lane. Its keys rest while following leads that
+// where a jump would go (the cursor's and listening's previews, an arrow from
+// each down to its place), the whole row at a glance, then the row's ruler
+// and its lane. Its keys rest while following leads that
 // player.
 //
 // Each row has its own view of its own length: pinch (or ⌘/Ctrl/Alt +
@@ -80,8 +82,10 @@ Item {
     readonly property bool onAir: view.onAir.indexOf(key) >= 0
     readonly property bool inPreview: view.inPreview.indexOf(key) >= 0
 
-    // The keys' line, the whole row at a glance under it, the ruler.
+    // The keys' line, the previews under it, the whole row at a glance
+    // under them, the ruler.
     readonly property int barHeight: 32
+    readonly property int previewHeight: 92
     readonly property int overviewHeight: 20
     readonly property int rulerHeight: 16
     // The audience sees this track and nothing else.
@@ -117,6 +121,9 @@ Item {
     readonly property var markClip: clips.find(c => c.entry.id === markId) || null
     readonly property real markT: markClip ? markClip.start + Math.min(markAt, markClip.length) : -1
     readonly property bool canJump: canSeek && !!markClip
+    // The cursor was placed by hand and not jumped to yet: a jump waiting,
+    // which the cursor's preview shows.
+    property bool cursorArmed: false
 
     // Each row's view and cursor are kept (by the view, per Set and row) and
     // come back with the row.
@@ -130,6 +137,7 @@ Item {
         markId = s ? s.markId : ""
         markAt = s ? s.markAt : 0
         touchedAt = 0
+        cursorArmed = false
     }
     onKeyChanged: Qt.callLater(row.restore)
     Connections {
@@ -237,6 +245,7 @@ Item {
         }
         view.activate(key)
         touch()
+        cursorArmed = true
         // Paused, the cursor and the playhead are one: the picture shows
         // where the cursor is, ready for Enter.
         if (!playing && canSeek)
@@ -282,6 +291,7 @@ Item {
     function jump() {
         if (!canJump)
             return
+        cursorArmed = false
         if (main)
             view.player.play(markClip.entry, markAt)
         else
@@ -606,6 +616,159 @@ Item {
         }
 
 
+        // —— Where a jump would go, each a small picture over its place on
+        // the whole-row bar under it, an arrow down to it: the cursor while a
+        // jump to it waits (placed by hand, not where the picture is), and
+        // where listening hears the music while it does not move the
+        // picture (监听, or 跟随 with 跳转 paused). A click goes there,
+        // dissolving as every jump does (渐变). Nothing shown, the band
+        // stays empty and keeps its room. ——
+        Item {
+            id: previews
+            visible: !row.camera && row.main
+            y: row.barHeight
+            width: parent.width
+            height: row.previewHeight
+            readonly property real boxH: height - 16
+            readonly property real boxW: Math.round(boxH * 16 / 9)
+            function along(t) {
+                return row.total > 0 ? width * Math.max(0, Math.min(1, t / row.total)) : 0
+            }
+
+            readonly property bool cursorShown: row.cursorArmed && !!row.markClip && row.total > 0
+                && (row.markId !== row.playingId || Math.abs(row.markAt - row.position) > 0.25)
+            readonly property real cursorX: along(row.markT)
+
+            readonly property var app: row.view.player
+            readonly property var heard: !!app && app.following && app.manualSeek && !!app.match ? app.match : null
+            readonly property var heardClip: heard ? row.clips.find(c => c.entry.id === heard.entry.id) || null : null
+            property real now: 0
+            Timer {
+                interval: 100
+                repeat: true
+                triggeredOnStart: true
+                running: !!previews.heardClip && previews.visible
+                onTriggered: previews.now = Engine.clockMs()
+            }
+            readonly property real heardAt: heard ? Math.max(0, Math.min(heard.entry.duration,
+                heard.position + (now - heard.clock_at_ms + (app.offsetMs || 0)) / 1000 * heard.rate)) : 0
+            readonly property real heardX: heardClip ? along(heardClip.start + Math.min(heardAt, heardClip.length)) : 0
+
+            // The two boxes' middles, apart when their places are close,
+            // kept inside the row.
+            readonly property real gapW: boxW + 8
+            readonly property var middles: {
+                const half = boxW / 2
+                const clamp = x => Math.max(half, Math.min(width - half, x))
+                if (!cursorShown || !heardClip)
+                    return { cursor: clamp(cursorX), heard: clamp(heardX) }
+                const cursorFirst = cursorX <= heardX
+                let a = clamp(cursorFirst ? cursorX : heardX)
+                let b = clamp(cursorFirst ? heardX : cursorX)
+                if (b - a < gapW) {
+                    const mid = (a + b) / 2
+                    a = mid - gapW / 2
+                    b = mid + gapW / 2
+                    if (a < half) {
+                        a = half
+                        b = a + gapW
+                    }
+                    if (b > width - half) {
+                        b = width - half
+                        a = b - gapW
+                    }
+                }
+                return cursorFirst ? { cursor: a, heard: b } : { cursor: b, heard: a }
+            }
+
+            // 1. The cursor: the still frame there, from the timeline's own
+            // small frames (no decoder of its own).
+            Thumb {
+                visible: previews.cursorShown
+                boxW: previews.boxW
+                boxH: previews.boxH
+                pointX: previews.cursorX
+                middle: previews.middles.cursor
+                tint: Theme.text
+                word: "光标"
+                time: row.markClip ? (row.clips.length > 1 ? row.markClip.n + " · " : "") + row.view.clock(row.markAt, true) : ""
+                live: row.canJump
+                tip: row.canJump ? "点一下渐变到光标处并播放（同回车、「跳至」）" : "跟随接管着播放器，现在不能跳"
+                onPicked: row.view.jumpRow(row)
+                Item {
+                    anchors.fill: parent
+                    clip: true
+                    visible: !!row.markClip && row.markClip.entry.video
+                    FilmStrip {
+                        width: parent.width
+                        height: parent.height
+                        // One cell the width of the box, 0.1 s a cell,
+                        // starting at the cursor's tenth.
+                        cellAspect: width / Math.max(1, height)
+                        pxPerSec: width / 0.099
+                        source: parent.visible && previews.cursorShown ? row.markClip.entry.path : ""
+                        duration: row.markClip ? row.markClip.entry.duration : 0
+                        from: Math.floor(row.markAt * 10 + 1e-6) / 10 + 0.0001
+                        gap: "black"
+                    }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 12
+                    visible: !!row.markClip && !row.markClip.entry.video
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    text: row.markClip ? row.markClip.entry.title : ""
+                    color: "white"
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                }
+            }
+
+            // 2. Where listening hears the music, playing along with it on
+            // a small decoder of its own (the one following's picture in
+            // 声学追踪 had), only while shown.
+            Thumb {
+                visible: !!previews.heardClip
+                boxW: previews.boxW
+                boxH: previews.boxH
+                pointX: previews.heardX
+                middle: previews.middles.heard
+                tint: Theme.ok
+                word: "监听"
+                time: previews.heardClip ? (row.clips.length > 1 ? previews.heardClip.n + " · " : "") + row.view.clock(previews.heardAt, true) : ""
+                live: !!previews.app && previews.app.manualSeek
+                tip: "点一下渐变到声学追踪听到的位置（跳至此处）"
+                onPicked: previews.app.jumpToMatch()
+                VideoSurface {
+                    anchors.fill: parent
+                    visible: !!previews.heard && previews.heard.entry.video
+                    source: visible && !!previews.heardClip ? previews.heard.entry.path : ""
+                    maxHeight: 180
+                    maxFps: 24
+                    position: previews.heard ? previews.heard.position : 0
+                    rate: previews.heard ? previews.heard.rate : 0
+                    clockAtMs: previews.heard ? previews.heard.clock_at_ms : 0
+                    offsetMs: previews.app ? previews.app.offsetMs || 0 : 0
+                }
+                Text {
+                    anchors.centerIn: parent
+                    width: parent.width - 12
+                    visible: !!previews.heard && !previews.heard.entry.video
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    text: previews.heard ? previews.heard.entry.title : ""
+                    color: "white"
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                }
+            }
+        }
+
         // The row's whole length at a glance: where its picture is, a
         // notch where one entry meets the next, its cursor as a hollow
         // ball and, zoomed in, a frame round what the lane shows. A press
@@ -614,7 +777,7 @@ Item {
         Item {
             id: seek
             visible: !row.camera
-            y: row.barHeight
+            y: row.barHeight + row.previewHeight
             width: parent.width
             height: row.overviewHeight
             readonly property real share: row.total > 0 && row.playT >= 0 ? Math.max(0, Math.min(1, row.playT / row.total)) : 0
@@ -787,7 +950,7 @@ Item {
         Item {
             id: ruler
             visible: !row.camera
-            y: row.barHeight + row.overviewHeight
+            y: row.barHeight + row.previewHeight + row.overviewHeight
             width: parent.width
             height: row.rulerHeight
             clip: true
@@ -906,7 +1069,7 @@ Item {
         Item {
             id: lane
             visible: !row.camera
-            y: row.barHeight + row.overviewHeight + row.rulerHeight
+            y: row.barHeight + row.previewHeight + row.overviewHeight + row.rulerHeight
             width: parent.width
             height: parent.height - y
             clip: true
@@ -1129,6 +1292,125 @@ Item {
         color: "transparent"
         border.width: 2
         border.color: Theme.text
+    }
+
+    // A preview over the whole-row bar: a small black box (what is put in
+    // it is its picture) with its word and time along its foot, and an arrow
+    // from it down to `pointX` on the bar; `middle` is where the box stands
+    // across. Its edge and arrow in `tint`; a click (while `live`) is picked().
+    component Thumb: Item {
+        id: thumb
+        property real pointX: 0
+        property real middle: 0
+        property real boxW: 128
+        property real boxH: 72
+        property color tint: Theme.text
+        property string word: ""
+        property string time: ""
+        property string tip: ""
+        property bool live: true
+        default property alias picture: pic.data
+        signal picked()
+        anchors.fill: parent
+
+        readonly property bool hot: area.containsMouse && live
+        readonly property real boxX: Math.round(middle - boxW / 2)
+        readonly property real boxBottom: 2 + boxH
+        // Where the arrow leaves the box: above its place, if the box is.
+        readonly property real stemX: Math.max(boxX + 8, Math.min(boxX + boxW - 8, pointX))
+
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: thumb.tint
+                strokeWidth: 2
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                startX: thumb.stemX
+                startY: thumb.boxBottom
+                PathLine { x: thumb.pointX; y: thumb.height - 5 }
+            }
+            ShapePath {
+                strokeColor: "transparent"
+                fillColor: thumb.tint
+                startX: thumb.pointX - 5
+                startY: thumb.height - 7
+                PathLine { x: thumb.pointX + 5; y: thumb.height - 7 }
+                PathLine { x: thumb.pointX; y: thumb.height }
+                PathLine { x: thumb.pointX - 5; y: thumb.height - 7 }
+            }
+        }
+        Rectangle {
+            id: box
+            x: thumb.boxX
+            y: 2
+            width: thumb.boxW
+            height: thumb.boxH
+            radius: 5
+            color: "black"
+            scale: area.pressed && thumb.live ? 0.97 : 1
+            Behavior on scale { NumberAnimation { duration: 90 } }
+            Item {
+                id: pic
+                anchors.fill: parent
+                anchors.margins: 2
+                clip: true
+            }
+            // Its word and where, along its foot.
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 2
+                height: 18
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "transparent" }
+                    GradientStop { position: 1; color: "#b3000000" }
+                }
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 5
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 2
+                    spacing: 5
+                    Text {
+                        text: thumb.word
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                        color: "white"
+                    }
+                    Text {
+                        text: thumb.time
+                        font.pixelSize: 10
+                        font.features: { "tnum": 1 }
+                        color: "#ccffffff"
+                    }
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: thumb.hot ? 2.5 : 1.5
+                border.color: thumb.tint
+                opacity: thumb.live ? 1 : 0.5
+            }
+        }
+        MouseArea {
+            id: area
+            x: box.x
+            y: box.y
+            width: box.width
+            height: box.height
+            hoverEnabled: true
+            enabled: thumb.visible
+            cursorShape: thumb.live ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: if (thumb.live) thumb.picked()
+            ToolTip.visible: containsMouse && thumb.tip.length > 0
+            ToolTip.delay: 500
+            ToolTip.text: thumb.tip
+        }
     }
 
     // A play key of the row: a rounded rectangle, ink while `lit`.

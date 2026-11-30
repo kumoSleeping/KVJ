@@ -42,7 +42,6 @@ qt_add_qml_module(KVJ
         qml/Seek.qml
         qml/Transport.qml
         qml/Assistants.qml
-        qml/FollowMonitor.qml
         qml/Live.qml
         qml/Stage.qml
         qml/StatusLight.qml

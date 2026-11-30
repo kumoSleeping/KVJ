@@ -5,16 +5,15 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import KVJ
 
-// 声学追踪, as a narrow column under the PGM monitor, at the window's right. Top to bottom: its name and a light with its word
-// (未监听 red; 监听中 / 跟随中 green); following's own small picture
-// (FollowMonitor, its 16:9 room always kept, black until it finds); what
-// it found (the title, or the phase) and how fast it hears the music; the
-// input's level; 监听 (an ear) and 跟随 (a note), icons ink while on, 跳至此处 (the
-// crosshair) and 画面偏移 (dragged or wheeled); the input with its
+// 声学追踪, as a narrow column at the window's right. Top to bottom: its name
+// and the input's level; 关闭 | 监听 | 跟随, one key of three (Modes); what it
+// found (the title, or the phase) and how fast it hears the music; 跳至此处
+// (the crosshair) and 画面偏移 (dragged or wheeled); the input with its
 // channels (a device with more than two lists each pair), 现场模式 and 刷新,
 // these two shown folded or not; at the foot the two helpers in full
 // (Assistants): the speed and the jump threshold, each paused or resumed on
-// its own.
+// its own. It has no picture: where the music is heard is a preview over the
+// timeline (TrackRow), the one picture is the board's.
 //
 // API
 //   app            the window (Main.qml's `app`): read following, match,
@@ -24,7 +23,6 @@ import KVJ
 //                  follow(), jumpToMatch(), resetTempo(); tempoPaused /
 //                  jumpPaused set as the card did. Engine: stop(),
 //                  refreshDevices(), clearError().
-//   surface        the projection's VideoSurface, for the monitor's mirror
 //   entries        the Set's entries (default app.entries): whether the
 //                  track has sound to follow
 //   rowHeight      no longer used (the card fills the row it stands in);
@@ -34,14 +32,12 @@ import KVJ
 //   roomMode       现场模式: on for a microphone, either way by hand
 //   offsetMs       画面偏移 (kept under "output/offset", as the card's)
 //   canStart       the track has an entry that is on and has sound
-//   monitorVisible following runs (the monitor shows its picture)
 // The host's listen() / follow() start the engine with device, channel,
 // roomMode from here, and offsets the picture by offsetMs.
 Card {
     id: root
 
     property var app: null
-    property var surface: null
     property var entries: app ? app.entries : []
     property real rowHeight: 120
     readonly property var devices: app ? app.devices : []
@@ -76,8 +72,7 @@ Card {
     readonly property var match: app ? app.match : null
     readonly property bool canStart: !running && !Engine.importing
                                      && (entries || []).some(e => (e.track || 0) === 0 && e.enabled !== false && !e.silent)
-    readonly property bool monitorVisible: following
-    // Following hears nothing yet: the monitor says so.
+    // Following hears nothing yet.
     readonly property var view: app ? app.view : ({})
     readonly property string inputState: view.input ? view.input.state : ""
     readonly property bool quiet: following && ["quiet", "stalled", "waiting"].indexOf(inputState) >= 0
@@ -93,8 +88,9 @@ Card {
     property bool compact: false
     // How tall it is unfolded, folded or not (from its parts, so that
     // folding does not change it).
-    readonly property real fullHeight: headRow.implicitHeight + monitorBox.full + keysRow.implicitHeight
-                                       + choice.implicitHeight + details.implicitHeight + 4 * column.spacing
+    readonly property real fullHeight: headRow.implicitHeight + modeRow.implicitHeight + statusRow.implicitHeight
+                                       + keysRow.implicitHeight + choice.implicitHeight + details.implicitHeight
+                                       + 5 * column.spacing
 
     Settings {
         category: "follow"
@@ -109,156 +105,106 @@ Card {
         anchors.fill: parent
         spacing: 5
 
-        // Its name; listening or not, at the corner: green while it listens,
-        // red while not.
+        // Its name, and how loud the input is while it listens.
         RowLayout {
             id: headRow
             Layout.fillWidth: true
             spacing: 6
             Heading {
-                Layout.fillWidth: true
                 text: "声学追踪"
             }
-            // The light, with its word: green while listening, red while not.
-            StatusLight {
-                word: !root.following ? "未监听" : root.app && root.app.aiLeads ? "跟随中" : "监听中"
-                on: root.following
-            }
-        }
-
-        // Following's own picture, where it puts the music: 16:9 at the
-        // card's width, black until following has found the music; its
-        // room always kept.
-        Item {
-            id: monitorBox
-            readonly property real full: width * 9 / 16 + 3
-            Layout.fillWidth: true
-            Layout.preferredHeight: full
-            Layout.minimumHeight: full
+            Item { Layout.fillWidth: true }
+            // The input's level, of the chosen channels, while listening
+            // (its room kept, so nothing moves).
             Rectangle {
-                width: parent.width
-                height: parent.height - 3
-                color: "black"
-            }
-            FollowMonitor {
-                id: monitor
-                width: Math.min(parent.width, (parent.height - 3) * 16 / 9)
-                anchors.horizontalCenter: parent.horizontalCenter
-                active: root.following
-                mirror: !!root.app && root.app.aiMain
-                match: root.match
-                offsetMs: root.offsetMs
-                source: root.surface
-            }
-            // What following found, how fast the music is heard, and the input's
-            // level, along the foot of its picture (no room taken under it).
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 3
-                height: foot.implicitHeight + 16
-                gradient: Gradient {
-                    GradientStop { position: 0; color: "transparent" }
-                    GradientStop { position: 1; color: "#99000000" }
-                }
-            }
-            ColumnLayout {
-                id: foot
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: 8
-                spacing: 4
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    Text {
-                        id: status
-                        Layout.fillWidth: true
-                        readonly property bool warn: Engine.error.length > 0
-                        text: Engine.error.length > 0 ? Engine.error
-                              : root.match ? root.match.entry.title
-                              : root.following && root.app.phase === "indexing" ? root.app.phaseText(root.app.phase) : ""
-                        font.pixelSize: Theme.sizeXs
-                        font.weight: Font.DemiBold
-                        color: warn ? Theme.warn : root.match && !root.app.followPaused ? "#ffffff" : "#b3ffffff"
-                        elide: Text.ElideRight
-                        MouseArea {
-                            id: statusArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: status.warn ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: if (Engine.error.length > 0) Engine.clearError()
-                        }
-                        ToolTip.visible: statusArea.containsMouse
-                        ToolTip.delay: 600
-                        ToolTip.text: Engine.error.length > 0 ? Engine.error + "\n（点一下清除）"
-                                      : root.match ? (root.app.followPaused ? "只监听" : "跟随中") + " · " + root.match.entry.title + " · "
-                                                     + root.app.clock(root.match.position, true)
-                                      : root.following ? root.app.phaseText(root.app.phase) : "声学追踪"
-
-                    }
-                    Text {
-                        visible: !!root.match
-                        text: root.match ? "×" + root.match.rate.toFixed(3) : ""
-                        font.pixelSize: Theme.sizeXs
-                        font.features: { "tnum": 1 }
-                        color: "#b3ffffff"
-                    }
-                }
-                // The input's level, of the chosen channels.
-                // The input's level, while listening (its room kept, so nothing moves).
+                Layout.preferredWidth: 64
+                Layout.preferredHeight: 3
+                radius: 1.5
+                color: Theme.line
+                opacity: root.following ? 1 : 0
                 Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 3
+                    readonly property real db: root.following && root.view.input && root.view.input.rms_dbfs !== null ? root.view.input.rms_dbfs : -70
+                    width: parent.width * Math.max(0, Math.min(1, (db + 70) / 70))
+                    height: parent.height
                     radius: 1.5
-                    color: "#33ffffff"
-                    opacity: root.following ? 1 : 0
-                    Rectangle {
-                        readonly property real db: root.following && root.view.input && root.view.input.rms_dbfs !== null ? root.view.input.rms_dbfs : -70
-                        width: parent.width * Math.max(0, Math.min(1, (db + 70) / 70))
-                        height: parent.height
-                        radius: 1.5
-                        color: "#ffffff"
-                        Behavior on width { NumberAnimation { duration: 120 } }
-                    }
+                    color: Theme.text
+                    Behavior on width { NumberAnimation { duration: 120 } }
                 }
             }
         }
 
+        // 关闭 | 监听 | 跟随, one key of three: off; listening only (where
+        // the music is shows over the timeline, the picture stays the
+        // player's); following (the picture goes with the music).
+        Modes {
+            id: modeRow
+            Layout.fillWidth: true
+            mode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
+            canStart: root.canStart
+            onChosen: m => {
+                if (m === 0) {
+                    Engine.stop()
+                } else if (m === 1) {
+                    if (!root.following)
+                        root.app.listen()
+                    else
+                        root.app.tempoPaused = root.app.jumpPaused = true
+                } else {
+                    root.app.follow()
+                }
+            }
+        }
 
-        // Listen, follow or pause, go there once; the picture's offset.
+        // What following found and how fast it hears the music.
+        RowLayout {
+            id: statusRow
+            Layout.fillWidth: true
+            Layout.preferredHeight: 18
+            spacing: 4
+            Text {
+                id: status
+                Layout.fillWidth: true
+                readonly property bool warn: Engine.error.length > 0
+                text: Engine.error.length > 0 ? Engine.error
+                      : root.match ? root.match.entry.title
+                      : root.following ? root.app.phaseText(root.app.phase) : ""
+                font.pixelSize: Theme.sizeXs
+                font.weight: Font.DemiBold
+                color: warn ? Theme.warn : root.match ? Theme.text : Theme.muted
+                elide: Text.ElideRight
+                MouseArea {
+                    id: statusArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: status.warn ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: if (Engine.error.length > 0) Engine.clearError()
+                }
+                ToolTip.visible: statusArea.containsMouse && status.text.length > 0
+                ToolTip.delay: 600
+                ToolTip.text: Engine.error.length > 0 ? Engine.error + "\n（点一下清除）"
+                              : root.match ? (root.app.followPaused ? "只监听" : "跟随中") + " · " + root.match.entry.title + " · "
+                                             + root.app.clock(root.match.position, true)
+                              : root.following ? root.app.phaseText(root.app.phase) : ""
+            }
+            Text {
+                visible: !!root.match
+                text: root.match ? "×" + root.match.rate.toFixed(3) : ""
+                font.pixelSize: Theme.sizeXs
+                font.features: { "tnum": 1 }
+                color: Theme.muted
+            }
+        }
+
+        // Go there once; the picture's offset.
         RowLayout {
             id: keysRow
             Layout.fillWidth: true
             spacing: 2
-            // 监听 (an ear) and 跟随 (a note): icons only, ink while on.
-            InkKey {
-                iconName: "ear"
-                lit: root.following
-                enabled: root.following || root.canStart
-                tip: root.following ? "监听中：点一下停止" : "开始监听：听音乐、判断位置，画面仍归播放器"
-                onClicked: root.following ? Engine.stop() : root.app.listen()
-            }
-            InkKey {
-                iconName: "music"
-                lit: !!root.app && root.app.aiLeads
-                enabled: root.following || root.canStart
-                tip: root.app && root.app.aiLeads ? "跟随中：点一下暂停跟随（继续监听，画面交回播放器）"
-                                                  : "开始跟随：画面跟着音乐走（没在监听时先开始监听）"
-                onClicked: {
-                    if (root.app.aiLeads)
-                        root.app.tempoPaused = root.app.jumpPaused = true
-                    else
-                        root.app.follow()
-                }
-            }
             IconButton {
                 implicitWidth: 28
                 implicitHeight: 28
                 iconName: "crosshair"
-                tip: "跳至此处：播放器跳到声学追踪判断的位置"
+                tip: "跳至此处：播放器跳到声学追踪判断的位置（也可点时间线上的监听预览）"
                 enabled: !!root.match && !!root.app && root.app.manualSeek
                 onClicked: root.app.jumpToMatch()
             }
@@ -450,18 +396,73 @@ Card {
         }
     }
 
-    // A key of 声学追踪 that is an icon only: a plate, ink while `lit`.
-    component InkKey: IconButton {
-        property bool lit: false
-        implicitWidth: 34
-        implicitHeight: 28
-        iconSize: 15
-        icon.color: !enabled ? Theme.faint : lit ? Theme.bg : Theme.text
-        background: Rectangle {
-            radius: Theme.radius
-            color: parent.lit ? (parent.hovered ? Theme.body : Theme.text)
-                 : parent.down ? Theme.selected : parent.hovered && parent.enabled ? Theme.hover : Theme.inset
-            Behavior on color { ColorAnimation { duration: 90 } }
+    // 关闭 | 监听 | 跟随: three keys on one plate, the one in force inked.
+    // Listening or following can start only when the track has something
+    // to follow; 关闭 is there while it listens.
+    component Modes: Rectangle {
+        id: modes
+        property int mode: 0
+        property bool canStart: false
+        signal chosen(int mode)
+        readonly property var keys: [
+            { label: "关闭", icon: "x", tip: "关闭声学追踪：不听也不动画面" },
+            { label: "监听", icon: "ear", tip: "监听不追踪：听音乐、判断位置，画面仍归播放器；位置显示在时间线上，点一下渐变过去" },
+            { label: "跟随", icon: "music", tip: "监听并追踪：画面跟着音乐走" }
+        ]
+        implicitHeight: 32
+        radius: Theme.radius
+        color: Theme.inset
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: 2
+            spacing: 2
+            Repeater {
+                model: modes.keys
+                AbstractButton {
+                    id: modeKey
+                    required property var modelData
+                    required property int index
+                    readonly property bool on: modes.mode === index
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    hoverEnabled: true
+                    enabled: on || index === 0 || modes.mode > 0 || modes.canStart
+                    onClicked: if (!on) modes.chosen(index)
+                    background: Rectangle {
+                        radius: Theme.radius - 2
+                        color: modeKey.on ? Theme.text : modeKey.down ? Theme.selected
+                             : modeKey.hovered && modeKey.enabled ? Theme.hover : "transparent"
+                        Behavior on color { ColorAnimation { duration: 90 } }
+                    }
+                    contentItem: Item {
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 4
+                            IconImage {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 13
+                                height: 13
+                                source: "icons/" + modeKey.modelData.icon + ".svg"
+                                sourceSize: Qt.size(13, 13)
+                                color: label.color
+                            }
+                            Text {
+                                id: label
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modeKey.modelData.label
+                                font.pixelSize: Theme.sizeXs
+                                font.weight: modeKey.on ? Font.DemiBold : Font.Normal
+                                color: modeKey.on ? Theme.bg : !modeKey.enabled ? Theme.faint
+                                     : modeKey.hovered ? Theme.text : Theme.muted
+                            }
+                        }
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: modelData.tip
+                }
+            }
         }
     }
 

@@ -19,8 +19,9 @@ import KVJ
 // reactions on the air show on it as they do for the audience. Under the
 // picture at its right edge: the lock (实时 or 确认后上屏), 撤回 and the check
 // (上屏). In 实时 every change here is on the air at once; locked, the audience
-// keeps what was last put out until the check (Switcher.apply, also Space); the
-// PGM monitor (输出预览) above 声学追踪 shows it meanwhile. The picture's
+// keeps what was last put out until the check (Switcher.apply, also Space), and
+// while the board differs from it the picture's edge flashes red: this board is
+// the one picture of the window, there is no output monitor. The picture's
 // sound, the output, + 相机 and 文字 are on the timeline's top line; the
 // dissolve is the one 渐变 at its right (Switcher.fadeMs, set by the host).
 //
@@ -53,9 +54,6 @@ ColumnLayout {
     property var entry: null
     property var output: null
     property var cameraIds: []
-    // Where the picture's top edge goes, in this item's coordinates: the
-    // output monitor's top beside it, so the two line up. NaN: centred.
-    property real pictureTop: NaN
     signal addCamera(string id)
     signal removeCamera(string key)
     // How wide the picture is drawn here at most: the sources' light copies are made this large.
@@ -448,19 +446,16 @@ ColumnLayout {
         Rectangle {
             id: screen
             readonly property real room: 16
-            // Level with the output monitor (pictureTop), the picture keeps
-            // that top however short the board gets: the room left under it
-            // holds the keys (airKeys), and a shorter board makes the picture
-            // smaller instead of pushing it up or under them.
-            readonly property real topLine: Math.max(room, composer.pictureTop - box.y)
-            readonly property bool aligned: !isNaN(composer.pictureTop)
+            // As large as the board allows, the room under it holding the
+            // keys (airKeys): a shorter board makes the picture smaller
+            // instead of pushing it under them.
             readonly property real fitWidth: Math.max(1, Math.min(box.width - 2 * room,
-                (aligned ? box.height - topLine - airKeys.height - 12 : box.height - 2 * room) * composer.aspect))
+                (box.height - room - airKeys.height - 12) * composer.aspect))
             readonly property real fitHeight: fitWidth / Math.max(0.2, composer.aspect)
-            // Where it is at full size: in the middle of the board across, its
-            // top level with the output monitor's (else in the middle).
+            // Where it is at full size: in the middle of the board across,
+            // and of the room above the keys down.
             readonly property real fitX: (box.width - fitWidth) / 2
-            readonly property real fitY: aligned ? topLine : (box.height - fitHeight) / 2
+            readonly property real fitY: Math.max(room, (box.height - airKeys.height - 12 - fitHeight) / 2)
             width: fitWidth * composer.zoom
             height: width / Math.max(0.2, composer.aspect)
             x: (box.width - width) / 2
@@ -527,6 +522,30 @@ ColumnLayout {
                     textures: composer.textures
                     operator: true
                 }
+            }
+        }
+        // Changes waiting for ✓ (确认后上屏): the audience does not see this
+        // picture yet, so its edge flashes red, the one red of the board,
+        // until it is put on the air or taken back.
+        Rectangle {
+            id: unapplied
+            readonly property bool on: !Switcher.follow && Switcher.pending
+            z: 8
+            x: screen.x - 3
+            y: screen.y - 3
+            width: screen.width + 6
+            height: screen.height + 6
+            radius: 3
+            color: "transparent"
+            border.width: 3
+            border.color: Theme.danger
+            visible: on
+            SequentialAnimation on opacity {
+                running: unapplied.on
+                loops: Animation.Infinite
+                alwaysRunToEnd: false
+                NumberAnimation { from: 1; to: 0.2; duration: 520; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.2; to: 1; duration: 520; easing.type: Easing.InOutSine }
             }
         }
         // —— 实时 or 确认后上屏, 撤回 and 上屏 ——
