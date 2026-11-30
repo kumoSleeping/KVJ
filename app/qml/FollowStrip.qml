@@ -225,8 +225,8 @@ Item {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: confirm.mode === 1 ? "只听，不动画面。听到哪儿，时间线上就标出哪儿，点一下跳过去。"
-                                         : "画面跟着音乐走。速度自动对上，DJ 跳段，画面也跟过去。"
+                text: confirm.mode === 1 ? "识别音乐在时间线上的位置并标出，画面由播放器控制。点击标记跳转至该位置。"
+                                         : "画面按识别结果与音乐同步：速度随音乐调整，音乐跳段时画面跳转至对应位置。"
                 font.pixelSize: Theme.sizeSm
                 color: Theme.body
             }
@@ -399,7 +399,7 @@ Item {
         Text {
             x: sketch.width * sketch.heardAt + (sketch.follow ? 22 : 40)
             y: sketch.follow ? sketch.trackY - 10 : 6
-            text: sketch.follow ? "画面跟到这里" : "听到的位置"
+            text: sketch.follow ? "画面跳转位置" : "识别位置"
             font.pixelSize: Theme.sizeXs
             font.weight: Font.DemiBold
             color: Theme.danger
