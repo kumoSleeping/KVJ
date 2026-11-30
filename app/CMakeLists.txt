@@ -48,6 +48,7 @@ qt_add_qml_module(KVJ
         qml/Sticker.qml
         qml/ImageSource.qml
         qml/StickerFrame.qml
+        qml/EdgeGlow.qml
         qml/Desk.qml
         qml/Effects.qml
         qml/Reactions.qml

@@ -81,6 +81,8 @@ Rectangle {
     // Where the host puts 声学追踪 (its three keys, ⚙ and what it hears):
     // the middle of the line, as wide as is left.
     readonly property Item followHost: followLine
+    // The least width that keeps every key of the line: the window's least.
+    readonly property real leastWidth: topLine.implicitWidth + content.anchors.leftMargin + content.anchors.rightMargin
     property real keysInset: 0
 
     signal pickSource(string key)
@@ -341,7 +343,8 @@ Rectangle {
             Item {
                 id: followLine
                 Layout.fillWidth: true
-                Layout.minimumWidth: 260
+                // Its three keys and the level, what it hears given up first.
+                Layout.minimumWidth: 230
                 Layout.fillHeight: true
             }
             // The speed, a reading: dragged sideways or wheeled to change it

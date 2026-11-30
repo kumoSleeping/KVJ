@@ -997,14 +997,23 @@ Item {
                 radius: 3
                 color: row.canSeek ? Theme.text : Theme.muted
             }
-            Rectangle {
+            // The cursor's head: a small triangle down, its point on the
+            // cursor's line in the lane below.
+            Shape {
                 visible: row.markT >= row.viewLeft && row.markT <= row.viewLeft + row.span
-                x: (row.markT - row.viewLeft) * row.pps - 4.5
-                y: ruler.height - 8
-                width: 9
-                height: 9
-                rotation: 45
-                color: row.active ? Theme.text : Theme.muted
+                x: (row.markT - row.viewLeft) * row.pps - 5
+                y: ruler.height - 7
+                width: 10
+                height: 7
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: row.active ? Theme.text : Theme.muted
+                    startX: 0; startY: 0
+                    PathLine { x: 10; y: 0 }
+                    PathLine { x: 5; y: 7 }
+                    PathLine { x: 0; y: 0 }
+                }
             }
             MouseArea {
                 id: rulerArea

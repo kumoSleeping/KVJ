@@ -1217,27 +1217,16 @@ ColumnLayout {
                             y: -cut.y
                             width: edge.width
                             height: edge.height
+                            // Not on the air yet: its edge glows red inwards, under
+                            // the frame, until ✓ or 撤回.
+                            EdgeGlow {
+                                visible: edge.unapplied
+                            }
                             Rectangle {
                                 anchors.fill: parent
                                 color: "transparent"
                                 border.width: edge.chosen ? 1.5 : 1
                                 border.color: edge.chosen ? "#ffffff" : "#40ffffff"
-                            }
-                            // Not on the air yet: its edge flashes red until ✓ or 撤回.
-                            Rectangle {
-                                id: unappliedEdge
-                                visible: edge.unapplied
-                                anchors.fill: parent
-                                anchors.margins: -2
-                                color: "transparent"
-                                border.width: 2.5
-                                border.color: Theme.danger
-                                SequentialAnimation on opacity {
-                                    running: unappliedEdge.visible
-                                    loops: Animation.Infinite
-                                    NumberAnimation { from: 1; to: 0.15; duration: 480; easing.type: Easing.InOutSine }
-                                    NumberAnimation { from: 0.15; to: 1; duration: 480; easing.type: Easing.InOutSine }
-                                }
                             }
                             // The chosen one's frame also in ink just outside: where
                             // it reaches past the picture (onto the light ground) its
@@ -1282,7 +1271,8 @@ ColumnLayout {
                                     }
                                 }
                             }
-                            // Its name, on a plate at its top left, while chosen.
+                            // Its name, on a plate at its top left, while chosen (not the
+                            // picture's own: it is only ever 画面).
                             Rectangle {
                                 x: 4
                                 y: 4
@@ -1290,6 +1280,7 @@ ColumnLayout {
                                 height: 16
                                 radius: 4
                                 visible: edge.chosen && edge.width > 40 && edge.height > 24
+                                         && (edge.s.source !== "track:0" || edge.lost)
                                 color: "#ffffff"
                                 Text {
                                     id: label

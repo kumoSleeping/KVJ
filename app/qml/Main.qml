@@ -24,8 +24,8 @@ ApplicationWindow {
     width: 1280
     height: 720
     // Never so small that the timeline over its foot has to leave out any
-    // of its keys.
-    minimumWidth: 1100
+    // of its keys, and no larger.
+    minimumWidth: Math.ceil(timeline.leastWidth)
     minimumHeight: Math.round(minimumWidth / Math.max(0.2, desk.aspect) + footH)
     visible: true
     title: "KVJ"
