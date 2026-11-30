@@ -23,8 +23,10 @@ ApplicationWindow {
     // own beside it (below). Laid out on the screen at start (fitToScreen).
     width: 1280
     height: 720
-    minimumWidth: 480
-    minimumHeight: 270
+    // Never so small that the timeline under it (as wide as the picture and
+    // the side) has to leave out any of its keys.
+    minimumWidth: Math.max(480, 1100 - windowGap - sideW)
+    minimumHeight: Math.round(minimumWidth / Math.max(0.2, desk.aspect))
     visible: true
     title: "KVJ"
     color: Theme.bg
@@ -1280,12 +1282,54 @@ ApplicationWindow {
         const w = Math.max(480, Math.min(r.width - 2 * g - app.sideW, (r.height - top - 2 * g - least) * a))
         const h = Math.round(w / a)
         app.visibility = Window.Windowed
+        app.maximumWidth = 16777215
+        app.maximumHeight = 16777215
         app.width = Math.round(w)
         app.height = h
         app.bottomHeight = Math.max(least, Math.floor(r.height - top - h - 2 * g))
         app.x = Math.round(r.x + (r.width - (w + g + app.sideW)) / 2)
         app.y = Math.round(r.y + top + g / 2)
     }
+    // The three are never cut by the screen's edges: whenever the picture's
+    // window is moved or sized, the side or the timeline sized, or the
+    // window goes to another screen, a moment later the picture's window is
+    // made smaller if the three do not fit, and the three are moved back
+    // inside if they reach past an edge.
+    function keepOnScreen() {
+        if (app.visibility !== Window.Windowed)
+            return
+        const r = WindowGroup.available(app)
+        const a = canvas.aspect
+        const g = app.windowGap
+        const top = app.titleHeight > 0 ? 0 : 32
+        const maxW = Math.max(app.minimumWidth, Math.min(r.width - g - app.sideW, (r.height - top - g - app.footH) * a))
+        app.maximumWidth = Math.ceil(maxW)
+        app.maximumHeight = Math.ceil(maxW / a)
+        if (app.width > maxW + 1 || app.height > maxW / a + 1) {
+            app.width = Math.floor(maxW)
+            app.height = Math.floor(maxW / a)
+        }
+        const totalW = app.width + g + app.sideW
+        const totalH = app.height + g + app.footH
+        const x = Math.max(r.x, Math.min(r.x + r.width - totalW, app.x))
+        const y = Math.max(r.y + top, Math.min(r.y + r.height - totalH, app.y))
+        if (Math.abs(x - app.x) >= 1)
+            app.x = Math.round(x)
+        if (Math.abs(y - app.y) >= 1)
+            app.y = Math.round(y)
+    }
+    Timer {
+        id: keepTimer
+        interval: 300
+        onTriggered: app.keepOnScreen()
+    }
+    onXChanged: keepTimer.restart()
+    onYChanged: keepTimer.restart()
+    onWidthChanged: keepTimer.restart()
+    onHeightChanged: keepTimer.restart()
+    onSideWChanged: keepTimer.restart()
+    onFootHChanged: keepTimer.restart()
+    onScreenChanged: keepTimer.restart()
     onWindowKeysShownChanged: Qt.callLater(() => WindowGroup.showKeys(app, app.windowKeysShown))
     Connections {
         target: desk
