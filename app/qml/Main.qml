@@ -26,7 +26,7 @@ ApplicationWindow {
     // Never so small that the timeline over its foot has to leave out any
     // of its keys.
     minimumWidth: 1100
-    minimumHeight: 600
+    minimumHeight: Math.round(minimumWidth / Math.max(0.2, desk.aspect) + footH)
     visible: true
     title: "KVJ"
     color: Theme.bg
@@ -1249,6 +1249,47 @@ ApplicationWindow {
         app.x = Math.round(r.x + (r.width - w) / 2)
         app.y = Math.round(r.y + top)
     }
+    // In a window (not full screen) the picture keeps its shape: the
+    // window is the picture's width by the picture's height and the
+    // timeline. Its width sized, its height follows; its height sized, its
+    // width does; the timeline sized, the width gives way. Kept within the
+    // screen. Full screen, the picture fits and black fills the rest.
+    property bool shaping: false
+    function shapeTo(byWidth) {
+        if (shaping || app.visibility === Window.FullScreen || app.visibility === Window.Minimized
+                || app.visibility === Window.Hidden)
+            return
+        const a = canvas.aspect
+        const f = app.footH
+        let w = app.width
+        let h = app.height
+        if (byWidth)
+            h = Math.round(w / a + f)
+        else
+            w = Math.round((h - f) * a)
+        const r = WindowGroup.available(app)
+        if (h > r.height) {
+            h = Math.floor(r.height)
+            w = Math.round((h - f) * a)
+        }
+        if (w > r.width) {
+            w = Math.floor(r.width)
+            h = Math.round(w / a + f)
+        }
+        if (w === app.width && h === app.height)
+            return
+        shaping = true
+        app.width = w
+        app.height = h
+        shaping = false
+    }
+    onWidthChanged: shapeTo(true)
+    onHeightChanged: shapeTo(false)
+    onFootHChanged: shapeTo(false)
+    Connections {
+        target: desk
+        function onAspectChanged() { app.shapeTo(true) }
+    }
     onWindowKeysShownChanged: Qt.callLater(() => WindowGroup.showKeys(app, app.windowKeysShown))
 
     // Files dragged from the left (Library): this stand-in follows the
@@ -1370,6 +1411,8 @@ ApplicationWindow {
     // as it was when minimised.
     property int shownAs: Window.Windowed
     onVisibilityChanged: {
+        if (app.visibility === Window.Windowed || app.visibility === Window.Maximized)
+            Qt.callLater(app.shapeTo, true)
         if (app.visibility !== Window.Minimized && app.visibility !== Window.Hidden)
             app.shownAs = app.visibility
     }

@@ -302,7 +302,7 @@ Rectangle {
 
         // —— Everything on one line: the library's key; play, 跳至 and the
         // time; 声学追踪 (the host's, it takes what width is left); the
-        // speed; 置顶; the board's keys (the host's: the cameras, the lock,
+        // speed; the board's keys (the host's: the cameras, the lock,
         // 撤回 and ✓, the sound, the output, ＋); 循环 or 单次; 渐变; the
         // effects' key. The keys act on the active row (the one track). ——
         RowLayout {
@@ -423,24 +423,6 @@ Rectangle {
                         }
                     }
                 }
-            }
-            // The track's layer floated to the top on the board and chosen
-            // there; ink while it is on top there.
-            TextButton {
-                readonly property bool on: !!topLine.row && topLine.row.onTopBoard
-                implicitHeight: 26
-                leftPadding: 8
-                rightPadding: 10
-                outlined: !on
-                primary: on
-                font.pixelSize: Theme.sizeXs
-                iconName: "arrow-up-to-line"
-                text: "置顶"
-                enabled: !!topLine.row
-                onClicked: line.bringUp(topLine.row.key)
-                ToolTip.visible: hovered
-                ToolTip.delay: 600
-                ToolTip.text: "画面在画板上浮到最上层并选中，好调整大小和位置（在画外时铺满画面）；实时模式下观众立刻看到，确认后上屏时按 ✓ 才上屏（直接上屏也可按 [）"
             }
             // The board's keys (the host's).
             Item {
