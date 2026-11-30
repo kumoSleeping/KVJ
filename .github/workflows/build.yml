@@ -60,17 +60,66 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      # Test media for the checks. Chocolatey's ffmpeg no longer lands on PATH
+      # (2026-11-18); a build from gyan.dev does.
+      - name: FFmpeg
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
+            Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
+            (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName | Add-Content $env:GITHUB_PATH
+          } elseif (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            brew install ffmpeg | Out-Null
+          }
+
       - name: Decoder check (Media Foundation)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install ffmpeg -y --no-progress | Out-Null
           ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 40 -c:v libx264 -g 60 -pix_fmt yuv420p sample.mp4
           $env:KVJ_MAX_HEIGHT = "720"
           # A fresh runner's first Media Foundation open is slow (over 2 s):
           # once to warm it, then the check that counts.
           ./build/kvj-player-check.exe sample.mp4 0 | Out-Null
           ./build/kvj-player-check.exe sample.mp4 0 20 5 30.5
+
+      # Sound symphonia cannot read (or misreads), read by the system's decoders
+      # through the engine as the app does. The same tone in each; macOS must
+      # read them all. A Windows runner (Server, no Dolby or Opus decoders as
+      # desktops have) is only reported.
+      - name: System sound check
+        shell: bash
+        run: |
+          mkdir -p sound
+          mk() {
+            out=$1; shift
+            ffmpeg -v error -y -f lavfi -i testsrc=size=160x90:rate=30:duration=3 \
+              -f lavfi -i sine=frequency=440:sample_rate=48000:duration=3 \
+              -map 0 -map 1 -c:v libx264 -pix_fmt yuv420p "$@" "sound/$out"
+          }
+          mk aac.mp4 -c:a aac -ac 2
+          mk mp3.mp4 -c:a libmp3lame -ac 2
+          mk ipcm-s16.mp4 -c:a pcm_s16le -ac 2
+          mk ipcm-s24.mp4 -c:a pcm_s24le -ac 2
+          mk fpcm-f32.mp4 -c:a pcm_f32le -ac 2
+          mk ipcm-6ch.mp4 -c:a pcm_s16le -ac 6
+          mk aac-6ch.mp4 -c:a aac -ac 6
+          mk ac3.mp4 -c:a ac3 -ac 2
+          mk eac3.mp4 -c:a eac3 -ac 2
+          mk opus.mp4 -c:a libopus -ac 2
+          mk s16le.mov -c:a pcm_s16le -ac 2
+          mk s24be.mov -c:a pcm_s24be -ac 2
+          mk f32be.mov -c:a pcm_f32be -ac 2
+          mk s16le-6ch.mov -c:a pcm_s16le -ac 6
+          mk alac.mov -c:a alac -ac 2
+          mk ulaw.mov -c:a pcm_mulaw -ac 2
+          mk flac.mkv -c:a flac -ac 2
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./build/kvj-system-sound-check.exe "$RUNNER_TEMP/kvj-sound" 3 sound/* || echo "::warning::some sound Media Foundation on this runner does not read"
+          else
+            ./build/kvj-system-sound-check "$RUNNER_TEMP/kvj-sound" 3 sound/*
+          fi
 
       # macOS runs headless (offscreen); Windows uses its real platform plugin, so
       # the screenshot shows system fonts and DirectWrite as users will see them.
