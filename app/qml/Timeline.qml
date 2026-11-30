@@ -300,8 +300,8 @@ Rectangle {
         anchors.bottomMargin: 6
         spacing: 2
 
-        // —— Everything on one line: the library's key; play, 跳至 and the
-        // time; 声学追踪 (the host's, it takes what width is left); the
+        // —— Everything on one line: the library's key; play and the time
+        // (Enter, or the cursor's preview, plays from the cursor); 声学追踪 (the host's, it takes what width is left); the
         // speed; the board's keys (the host's: the cameras, the lock,
         // 撤回 and ✓, the sound, the output, ＋); 循环 or 单次; 渐变; the
         // effects' key. The keys act on the active row (the one track). ——
@@ -326,12 +326,6 @@ Rectangle {
                 enabled: !!topLine.row && topLine.row.canPlay
                 tip: !!topLine.row && topLine.row.playing ? "暂停" : "播放"
                 onClicked: topLine.row.togglePlay()
-            }
-            PlayKey {
-                iconName: "play-from"
-                enabled: line.canJump
-                tip: "跳至：从光标处播放，并把画面升到最上层（回车）"
-                onClicked: line.jump()
             }
             Text {
                 Layout.preferredWidth: 104
