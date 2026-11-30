@@ -29,6 +29,8 @@ const MANIFEST: &str = "analysed.json";
 const VIDEO: &[&str] = &["mp4", "m4v", "mkv", "mov", "webm"];
 /// One request adds at most this many files.
 const MOST: usize = 5000;
+/// Files analysed at once while not following (one while following).
+const AT_ONCE: usize = 2;
 
 /// A file analysed ahead, as it was then.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -61,11 +63,13 @@ pub struct Progress {
 #[derive(Default)]
 struct State {
     waiting: VecDeque<PathBuf>,
-    current: Option<PathBuf>,
+    /// Being analysed now, the first begun first.
+    current: Vec<PathBuf>,
     done: usize,
     failed: usize,
     error: String,
-    running: bool,
+    /// Threads analysing files (`analyse_queue`).
+    workers: usize,
     /// Read from disk once, then kept here and written on every change.
     manifest: Option<BTreeMap<String, Done>>,
 }
@@ -130,8 +134,8 @@ impl Analysis {
     pub fn progress(&self) -> Progress {
         let state = self.state.lock().unwrap();
         Progress {
-            running: state.running,
-            current: state.current.as_deref().map(key),
+            running: state.workers > 0,
+            current: state.current.first().map(|p| key(p)),
             waiting: state.waiting.len(),
             done: state.done,
             failed: state.failed,
@@ -246,7 +250,7 @@ impl Engine {
         let start = {
             let mut state = self.analysis.state.lock().unwrap();
             for (file, done) in files.into_iter().zip(done) {
-                if !done && state.current.as_ref() != Some(&file) && !state.waiting.contains(&file) {
+                if !done && !state.current.contains(&file) && !state.waiting.contains(&file) {
                     state.waiting.push_back(file);
                 }
             }
@@ -254,22 +258,23 @@ impl Engine {
             if !state.waiting.is_empty() {
                 self.analysis.cancel.store(false, Ordering::Relaxed);
             }
-            let start = !state.running && !state.waiting.is_empty();
-            if start {
-                state.running = true;
+            if state.workers == 0 && !state.waiting.is_empty() {
                 state.done = 0;
                 state.failed = 0;
                 state.error.clear();
             }
+            let want = if self.running() { 1 } else { AT_ONCE };
+            let start = want.saturating_sub(state.workers).min(state.waiting.len());
+            state.workers += start;
             start
         };
-        if start {
+        for _ in 0..start {
             let engine = self.clone();
             let spawned = std::thread::Builder::new()
                 .name("kvj-analyse".into())
                 .spawn(move || engine.analyse_queue());
             if let Err(error) = spawned {
-                self.analysis.state.lock().unwrap().running = false;
+                self.analysis.state.lock().unwrap().workers -= 1;
                 return Err(error.into());
             }
         }
@@ -282,7 +287,7 @@ impl Engine {
         {
             let mut state = self.analysis.state.lock().unwrap();
             state.waiting.clear();
-            if state.running {
+            if state.workers > 0 {
                 self.analysis.cancel.store(true, Ordering::Relaxed);
             }
         }
@@ -296,22 +301,26 @@ impl Engine {
         loop {
             let next = {
                 let mut state = self.analysis.state.lock().unwrap();
-                let next = if self.analysis.cancel.load(Ordering::Relaxed) {
+                // Following, one file at a time: the others leave off.
+                let next = if self.analysis.cancel.load(Ordering::Relaxed)
+                    || (state.workers > 1 && self.running())
+                {
                     None
                 } else {
                     state.waiting.pop_front()
                 };
-                state.current = next.clone();
-                if next.is_none() {
-                    state.running = false;
+                match &next {
+                    Some(path) => state.current.push(path.clone()),
+                    None => state.workers -= 1,
                 }
                 next
             };
             let Some(path) = next else { break };
             let cancel = self.analysis.cancel.clone();
             let cancelled = move || cancel.load(Ordering::Relaxed);
-            let result = analyse_file(&path, &cache, &waves, &cancelled);
+            let result = analyse_file(&path, &cache, &waves, !self.running(), &cancelled);
             let mut state = self.analysis.state.lock().unwrap();
+            state.current.retain(|p| p != &path);
             match result {
                 Ok(Some(done)) => {
                     state.done += 1;
@@ -337,10 +346,15 @@ impl Engine {
 }
 
 /// Everything of one file into the caches; None when stopped on the way.
+/// Its sound is decoded once for all of it: the index's blocks, the waveform
+/// and the tempo are made side by side from the same decode, each on a
+/// thread of its own when `parallel` (else one after the other on this one,
+/// as while following, so the show keeps the rest of the machine).
 fn analyse_file(
     path: &Path,
     cache: &Path,
     waves: &Path,
+    parallel: bool,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Done>> {
     let signature = index::signature(path)?;
@@ -349,28 +363,220 @@ fn analyse_file(
     let silent = !probe.audio;
     let entry = entry_of(path, duration, silent)?;
     fs::create_dir_all(cache)?;
-    for (start, end) in index::blocks(&entry) {
-        if cancelled() {
-            return Ok(None);
-        }
-        let file = index::block_path(cache, &entry, &signature, start, end);
-        if index::read_block(&file).is_none() {
-            index::extract(&entry, &signature, start, end, &file, cancelled)?;
+    let done = Done { signature: signature.clone(), duration, silent, wave: !silent, tempo: !silent };
+    if silent {
+        return Ok(Some(done));
+    }
+    let blocks: Vec<_> = index::blocks(&entry)
+        .map(|(start, end)| (start, end, index::block_path(cache, &entry, &signature, start, end)))
+        .filter(|(.., file)| index::read_block(file).is_none())
+        .collect();
+    let wave_file = waveform::cache_file(path, &signature, waves);
+    let mut parts = Vec::new();
+    if !blocks.is_empty() {
+        parts.push(Part::Index(index::Blocks::new(&entry, &signature, blocks)));
+    }
+    if waveform::read(&wave_file).is_none() {
+        parts.push(Part::Wave(waveform::Builder::default()));
+    }
+    if rhythm::read(path, &signature, waves).is_none() {
+        parts.push(Part::Tempo(rhythm::Builder::new()));
+    }
+    let made = match run_parts(path, parts, parallel, cancelled) {
+        // A part stopped on the way says so as an error.
+        Err(_) if cancelled() => return Ok(None),
+        made => made?,
+    };
+    for made in made {
+        match made {
+            Made::Index => {}
+            Made::Wave(wave) => waveform::store(&wave_file, waves, &wave),
+            Made::Tempo(tempo) => rhythm::store(path, &signature, waves, &tempo),
         }
     }
-    let (mut wave, mut tempo) = (false, false);
-    if !silent {
-        wave = waveform::load(path, waves, cancelled)?.is_some();
-        if cancelled() {
-            return Ok(None);
-        }
-        tempo = rhythm::load(path, waves, cancelled)?.is_some();
-        if cancelled() {
-            return Ok(None);
-        }
+    if cancelled() {
+        return Ok(None);
     }
     anyhow::ensure!(index::signature(path)? == signature, "分析期间文件已变化");
-    Ok(Some(Done { signature, duration, silent, wave, tempo }))
+    Ok(Some(done))
+}
+
+/// What is made of one decode.
+enum Part {
+    Index(index::Blocks),
+    Wave(waveform::Builder),
+    Tempo(rhythm::Builder),
+}
+enum Made {
+    Index,
+    Wave(waveform::Waveform),
+    Tempo(rhythm::Tempo),
+}
+/// Packets put together: so many samples go to a part at once.
+struct Chunk {
+    sums: Vec<f32>,
+    /// (end, channels) runs over `sums`.
+    channels: Vec<(usize, usize)>,
+    rate: u32,
+}
+impl Chunk {
+    fn add(&mut self, sums: &[f32], channels: &[(usize, usize)], rate: u32) {
+        self.rate = rate;
+        let offset = self.sums.len();
+        self.sums.extend_from_slice(sums);
+        for &(end, ch) in channels {
+            match self.channels.last_mut() {
+                Some(last) if last.1 == ch => last.0 = offset + end,
+                _ => self.channels.push((offset + end, ch)),
+            }
+        }
+    }
+    fn full(&self) -> bool {
+        self.sums.len() >= self.rate as usize
+    }
+}
+
+impl Part {
+    /// False when cancelled or there is nothing left to make.
+    fn push(&mut self, chunk: &Chunk, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<bool> {
+        Ok(match self {
+            Part::Index(blocks) => {
+                blocks.push(&chunk.sums, &chunk.channels, chunk.rate, cancelled)?;
+                !blocks.is_done()
+            }
+            Part::Wave(wave) => wave.push(&chunk.sums, chunk.rate, cancelled),
+            Part::Tempo(tempo) => {
+                tempo.push(&chunk.sums, &chunk.channels, chunk.rate);
+                true
+            }
+        })
+    }
+    /// None when cancelled.
+    fn finish(self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<Made>> {
+        if cancelled() {
+            return Ok(None);
+        }
+        Ok(match self {
+            Part::Index(blocks) => {
+                blocks.finish(cancelled)?;
+                Some(Made::Index)
+            }
+            Part::Wave(wave) => wave.finish(cancelled)?.map(Made::Wave),
+            Part::Tempo(tempo) => tempo.finish(cancelled)?.map(Made::Tempo),
+        })
+    }
+}
+
+/// `parts` made of one decode of `path`; empty when cancelled.
+fn run_parts(
+    path: &Path,
+    parts: Vec<Part>,
+    parallel: bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<Made>> {
+    if parts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let new_chunk = || Chunk { sums: Vec::new(), channels: Vec::new(), rate: 0 };
+    if !parallel || parts.len() == 1 {
+        let mut parts: Vec<Option<Part>> = parts.into_iter().map(Some).collect();
+        let mut chunk = new_chunk();
+        let mut error = None;
+        let mut feed = |chunk: &Chunk, parts: &mut Vec<Option<Part>>| {
+            for slot in parts.iter_mut() {
+                let Some(part) = slot else { continue };
+                // Done early (false), it is still finished at the end.
+                match part.push(chunk, cancelled) {
+                    Ok(_) => {}
+                    Err(e) => {
+                        error.get_or_insert(e);
+                        *slot = None;
+                    }
+                }
+            }
+        };
+        decode::stream_frames(path, cancelled, |sums, channels, rate| {
+            chunk.add(sums, channels, rate);
+            if chunk.full() {
+                feed(&chunk, &mut parts);
+                chunk = new_chunk();
+            }
+            parts.iter().any(Option::is_some)
+        })?;
+        if !chunk.sums.is_empty() && !cancelled() {
+            feed(&chunk, &mut parts);
+        }
+        if let Some(e) = error {
+            return Err(e);
+        }
+        let mut made = Vec::new();
+        for part in parts.into_iter().flatten() {
+            match part.finish(cancelled)? {
+                Some(m) => made.push(m),
+                None => return Ok(Vec::new()),
+            }
+        }
+        return Ok(made);
+    }
+    std::thread::scope(|scope| {
+        let mut senders = Vec::new();
+        let mut workers = Vec::new();
+        for mut part in parts {
+            // A few seconds ahead at most: the decode waits for the slowest part.
+            let (send, receive) = std::sync::mpsc::sync_channel::<Arc<Chunk>>(4);
+            senders.push(Some(send));
+            workers.push(scope.spawn(move || -> Result<Option<Made>> {
+                let _background = super::qos::prefer_background();
+                let mut more = true;
+                for chunk in receive {
+                    // Done early, it still drains what comes.
+                    if more {
+                        more = part.push(&chunk, cancelled)?;
+                    }
+                }
+                part.finish(cancelled)
+            }));
+        }
+        let mut chunk = new_chunk();
+        let send = |chunk: Chunk, senders: &mut Vec<Option<std::sync::mpsc::SyncSender<Arc<Chunk>>>>| {
+            let chunk = Arc::new(chunk);
+            for slot in senders.iter_mut() {
+                // One that failed has hung up.
+                if slot.as_ref().is_some_and(|s| s.send(chunk.clone()).is_err()) {
+                    *slot = None;
+                }
+            }
+        };
+        let decoded = decode::stream_frames(path, cancelled, |sums, channels, rate| {
+            chunk.add(sums, channels, rate);
+            if chunk.full() {
+                send(std::mem::replace(&mut chunk, new_chunk()), &mut senders);
+            }
+            senders.iter().any(Option::is_some)
+        });
+        if !chunk.sums.is_empty() && !cancelled() {
+            send(chunk, &mut senders);
+        }
+        drop(senders);
+        let mut made = Vec::new();
+        let mut first_error = decoded.err();
+        let mut stopped = false;
+        for worker in workers {
+            match worker.join() {
+                Ok(Ok(Some(m))) => made.push(m),
+                Ok(Ok(None)) => stopped = true,
+                Ok(Err(e)) => {
+                    first_error.get_or_insert(e);
+                }
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        match first_error {
+            Some(e) => Err(e),
+            None if stopped => Ok(Vec::new()),
+            None => Ok(made),
+        }
+    })
 }
 
 #[cfg(test)]

@@ -10,22 +10,13 @@
 //! against their median share over the file, the same strengths KDJ hands its
 //! palette. Analysis runs at the file's own rate, streamed, with a 64 ms Hann
 //! window centred on each column; the result is cached on disk.
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use rustfft::{num_complex::Complex, FftPlanner};
 use std::{
     fs,
     hash::{Hash, Hasher},
     io::Write,
     path::Path,
-};
-use symphonia::core::{
-    audio::SampleBuffer,
-    codecs::{DecoderOptions, CODEC_TYPE_NULL},
-    errors::Error,
-    formats::FormatOptions,
-    io::MediaSourceStream,
-    meta::MetadataOptions,
-    probe::Hint,
 };
 
 /// Columns a second.
@@ -53,14 +44,25 @@ pub struct Waveform {
 }
 
 /// The waveform of `path`, from `cache_dir` when it was made before. `None` when cancelled.
-pub fn load(path: &Path, cache_dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<Waveform>> {
+pub fn load(path: &Path, cache_dir: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<Waveform>> {
     let file = cache_file(path, &super::index::signature(path)?, cache_dir);
-    if let Some(wave) = fs::read(&file).ok().and_then(|data| parse(&data)) {
+    if let Some(wave) = read(&file) {
         return Ok(Some(wave));
     }
     let Some(wave) = analyse(path, cancelled)? else {
         return Ok(None);
     };
+    store(&file, cache_dir, &wave);
+    Ok(Some(wave))
+}
+
+/// The waveform kept at `file`, if a whole one of this revision is there.
+pub(crate) fn read(file: &Path) -> Option<Waveform> {
+    fs::read(file).ok().and_then(|data| parse(&data))
+}
+
+/// `wave` kept as `file` in `cache_dir`.
+pub(crate) fn store(file: &Path, cache_dir: &Path, wave: &Waveform) {
     // A cache that cannot be written only costs the next analysis.
     let _ = fs::create_dir_all(cache_dir).and_then(|_| {
         // A name of its own: 提前分析 and the timeline may make the same one at once.
@@ -71,9 +73,8 @@ pub fn load(path: &Path, cache_dir: &Path, cancelled: &dyn Fn() -> bool) -> Resu
         out.write_all(&(wave.columns as u64).to_le_bytes())?;
         out.write_all(&wave.bytes)?;
         drop(out);
-        fs::rename(&part, &file)
+        fs::rename(&part, file)
     });
-    Ok(Some(wave))
 }
 
 /// Where the waveform of `path` as it is now (`signature`) is kept.
@@ -179,78 +180,35 @@ impl Bands {
     }
 }
 
-fn analyse(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<Waveform>> {
-    let input = MediaSourceStream::new(Box::new(fs::File::open(path)?), Default::default());
-    let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
-        hint.with_extension(ext);
-    }
-    let probe = symphonia::default::get_probe().format(
-        &hint,
-        input,
-        &FormatOptions { enable_gapless: true, ..Default::default() },
-        &MetadataOptions::default(),
-    )?;
-    let mut format = probe.format;
-    let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .context("没有音轨")?;
-    let id = track.id;
-    let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default())?;
-    let mut bands: Option<Bands> = None;
-    let mut buffer: Option<SampleBuffer<f32>> = None;
-    let mut samples = 0usize;
-    loop {
-        if cancelled() {
-            return Ok(None);
-        }
-        let packet = match format.next_packet() {
-            Ok(p) => p,
-            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(Error::ResetRequired) => break,
-            Err(e) => {
-                tracing::debug!("波形：读取音频包结束：{e}");
-                break;
-            }
-        };
-        if packet.track_id() != id {
-            continue;
-        }
-        let audio = match decoder.decode(&packet) {
-            Ok(audio) => audio,
-            Err(Error::DecodeError(e)) => {
-                tracing::debug!("波形：跳过损坏的音频包：{e}");
-                continue;
-            }
-            Err(e) => return Err(e.into()),
-        };
-        let spec = *audio.spec();
-        // A rate of 0 would make endless columns.
-        anyhow::ensure!(spec.rate > 0, "音轨采样率无效");
-        let b = bands.get_or_insert_with(|| Bands::new(spec.rate));
-        if b.sr != spec.rate as f64 {
-            bail!("音轨中途改变采样率");
-        }
-        let channels = spec.channels.count().max(1);
-        // Bounded like the analysis decoder: a malformed packet's size must
-        // not reach an allocation that aborts the app.
-        let interleaved = super::decode::copy_audio_packet(&mut buffer, audio)?;
-        let frames = interleaved.chunks(channels).map(|f| {
-            let v = f.iter().sum::<f32>();
-            if v.is_finite() { v } else { 0. }
-        });
-        samples += interleaved.len() / channels;
-        if !b.push(frames, cancelled) {
-            return Ok(None);
-        }
-    }
-    let Some(b) = bands else { bail!("解码结果为空") };
-    let Some(energy) = b.finish(samples, cancelled) else {
+fn analyse(path: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Option<Waveform>> {
+    let mut builder = Builder::default();
+    if super::decode::stream_frames(path, cancelled, |sums, _, rate| builder.push(sums, rate, cancelled))?.is_none() {
         return Ok(None);
-    };
-    Ok(Some(shape(&energy)))
+    }
+    builder.finish(cancelled)
+}
+
+/// The waveform of a decode as it comes ([`super::decode::stream_frames`]).
+#[derive(Default)]
+pub(crate) struct Builder {
+    bands: Option<Bands>,
+    samples: usize,
+}
+
+impl Builder {
+    /// False when cancelled.
+    pub(crate) fn push(&mut self, sums: &[f32], rate: u32, cancelled: &dyn Fn() -> bool) -> bool {
+        let b = self.bands.get_or_insert_with(|| Bands::new(rate));
+        self.samples += sums.len();
+        b.push(sums.iter().map(|&v| if v.is_finite() { v } else { 0. }), cancelled)
+    }
+    pub(crate) fn finish(self, cancelled: &dyn Fn() -> bool) -> Result<Option<Waveform>> {
+        let Some(b) = self.bands else { bail!("解码结果为空") };
+        let Some(energy) = b.finish(self.samples, cancelled) else {
+            return Ok(None);
+        };
+        Ok(Some(shape(&energy)))
+    }
 }
 
 /// KDJ's release-overview height and colour over the band energies.

@@ -259,6 +259,89 @@ pub(crate) fn extract(
     save(path, |f| features.write_to(f))?;
     Ok(features)
 }
+/// The blocks of an entry made from one continuous decode, as it comes
+/// ([`super::decode::stream_frames`]) instead of each decoded on its own:
+/// each block's features once its samples are in, kept at its path.
+pub(crate) struct Blocks {
+    path: PathBuf,
+    signature: String,
+    /// (first sample, samples, where kept) at 8 kHz, in order.
+    waiting: std::collections::VecDeque<(usize, usize, PathBuf)>,
+    resampler: Option<super::decode::StreamResampler>,
+    mono: Vec<f32>,
+    /// Resampled from sample `origin` on.
+    pcm: Vec<f32>,
+    origin: usize,
+}
+
+impl Blocks {
+    /// `blocks` (start, end, where kept) of `entry`, the file as it is (`signature`).
+    pub(crate) fn new(entry: &Entry, signature: &str, blocks: Vec<(f64, f64, PathBuf)>) -> Self {
+        let rate = kvj_recognize::SAMPLE_RATE as f64;
+        Self {
+            path: PathBuf::from(&entry.path),
+            signature: signature.into(),
+            // As `extract` cuts them: from `start`, `end - start` long.
+            waiting: blocks
+                .into_iter()
+                .map(|(start, end, file)| ((start * rate).round() as usize, ((end - start) * rate) as usize, file))
+                .collect(),
+            resampler: None,
+            mono: Vec::new(),
+            pcm: Vec::new(),
+            origin: 0,
+        }
+    }
+    pub(crate) fn is_done(&self) -> bool {
+        self.waiting.is_empty()
+    }
+    pub(crate) fn push(
+        &mut self,
+        sums: &[f32],
+        channels: &[(usize, usize)],
+        rate: u32,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<()> {
+        if self.is_done() {
+            return Ok(());
+        }
+        let resampler = self
+            .resampler
+            .get_or_insert_with(|| super::decode::StreamResampler::new(rate, kvj_recognize::SAMPLE_RATE as u32));
+        self.mono.clear();
+        super::decode::frames_to_mono(sums, channels, &mut self.mono);
+        resampler.push(&self.mono, &mut self.pcm);
+        self.cut(false, cancelled)
+    }
+    pub(crate) fn finish(mut self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<()> {
+        if let Some(resampler) = self.resampler.take() {
+            resampler.finish(&mut self.pcm);
+        }
+        self.cut(true, cancelled)
+    }
+    /// The blocks whose samples are all in (at the end, all of them).
+    fn cut(&mut self, end: bool, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<()> {
+        while let Some((first, len, _)) = self.waiting.front() {
+            let have = self.origin + self.pcm.len();
+            if !end && first + len > have {
+                break;
+            }
+            let (first, len, file) = self.waiting.pop_front().unwrap();
+            let from = first.saturating_sub(self.origin).min(self.pcm.len());
+            let to = (first + len).saturating_sub(self.origin).min(self.pcm.len());
+            anyhow::ensure!(to > from, "解码结果为空（文件可能没有音轨）");
+            let features = LiveFeatures::prepare(&self.pcm[from..to], cancelled)?;
+            anyhow::ensure!(signature(&self.path)? == self.signature, "素材已变化：{}", self.path.display());
+            save(&file, |f| features.write_to(f))?;
+        }
+        // What no block waiting needs.
+        let keep = self.waiting.front().map_or(self.origin + self.pcm.len(), |b| b.0);
+        let drop = keep.saturating_sub(self.origin).min(self.pcm.len());
+        self.pcm.drain(..drop);
+        self.origin += drop;
+        Ok(())
+    }
+}
 /// Entries placed while following (`set` is the Set as it is now), indexed
 /// beside the running session: a copy of its index with theirs added after,
 /// so every recording and block keeps its number and the session swaps it in
