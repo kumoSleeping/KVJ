@@ -66,6 +66,8 @@ enum Request {
     /// 提前分析: files and folders analysed ahead into the caches.
     Analyse { paths: Vec<String> },
     AnalysisStop,
+    /// Files taken off the timeline: their analysis stops.
+    AnalysisDrop { paths: Vec<String> },
     /// Whether each file is analysed (`analysis`).
     Analysed { paths: Vec<String> },
     Status { after_log_id: Option<u64> },
@@ -104,6 +106,7 @@ impl KvjEngine {
             Request::Alike => json!(e.alike()?),
             Request::Analyse { paths } => json!(e.analyse(&paths)?),
             Request::AnalysisStop => json!(e.analysis_stop()),
+            Request::AnalysisDrop { paths } => json!(e.analysis_drop(&paths)),
             Request::Analysed { paths } => json!(e.analysed(&paths)?),
             Request::Status { after_log_id } => json!(e.status(after_log_id)),
             Request::Rehear => json!(e.rehear()?),

@@ -19,7 +19,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
@@ -56,6 +56,10 @@ pub struct Progress {
     pub running: bool,
     /// The file being analysed now.
     pub current: Option<String>,
+    /// Every file being analysed now, with how much of it is done (0..1),
+    /// and those waiting, in turn: what the timeline draws on each.
+    pub files: Vec<FileProgress>,
+    pub queued: Vec<String>,
     /// Files waiting, done and failed since the queue was last empty.
     pub waiting: usize,
     pub done: usize,
@@ -66,11 +70,30 @@ pub struct Progress {
     pub revision: u64,
 }
 
+#[derive(Clone, Serialize)]
+pub struct FileProgress {
+    pub path: String,
+    pub fraction: f32,
+}
+
+/// A file being analysed: how far it is, and whether it is to stop (taken
+/// off the timeline).
+struct Current {
+    path: PathBuf,
+    done: Arc<AtomicU32>,
+    stop: Arc<AtomicBool>,
+}
+impl Current {
+    fn fraction(&self) -> f32 {
+        f32::from_bits(self.done.load(Ordering::Relaxed))
+    }
+}
+
 #[derive(Default)]
 struct State {
     waiting: VecDeque<PathBuf>,
     /// Being analysed now, the first begun first.
-    current: Vec<PathBuf>,
+    current: Vec<Current>,
     done: usize,
     failed: usize,
     error: String,
@@ -141,7 +164,13 @@ impl Analysis {
         let state = self.state.lock().unwrap();
         Progress {
             running: state.workers > 0,
-            current: state.current.first().map(|p| key(p)),
+            current: state.current.first().map(|c| key(&c.path)),
+            files: state
+                .current
+                .iter()
+                .map(|c| FileProgress { path: key(&c.path), fraction: c.fraction() })
+                .collect(),
+            queued: state.waiting.iter().map(|p| key(p)).collect(),
             waiting: state.waiting.len(),
             done: state.done,
             failed: state.failed,
@@ -258,7 +287,7 @@ impl Engine {
         let start = {
             let mut state = self.analysis.state.lock().unwrap();
             for (file, done) in files.into_iter().zip(done) {
-                if !done && !state.current.contains(&file) && !state.waiting.contains(&file) {
+                if !done && !state.current.iter().any(|c| c.path == file) && !state.waiting.contains(&file) {
                     state.waiting.push_back(file);
                 }
             }
@@ -317,18 +346,25 @@ impl Engine {
                 } else {
                     state.waiting.pop_front()
                 };
-                match &next {
-                    Some(path) => state.current.push(path.clone()),
-                    None => state.workers -= 1,
+                let next = next.map(|path| {
+                    let (done, stop) = (Arc::new(AtomicU32::new(0f32.to_bits())), Arc::new(AtomicBool::new(false)));
+                    state.current.push(Current { path: path.clone(), done: done.clone(), stop: stop.clone() });
+                    (path, done, stop)
+                });
+                if next.is_none() {
+                    state.workers -= 1;
                 }
                 next
             };
-            let Some(path) = next else { break };
+            let Some((path, done, stop)) = next else { break };
             let cancel = self.analysis.cancel.clone();
-            let cancelled = move || cancel.load(Ordering::Relaxed);
-            let result = analyse_file(&path, &cache, &waves, !self.running(), &cancelled);
+            let cancelled = move || cancel.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed);
+            let result = analyse_file(&path, &cache, &waves, !self.running(), &done, &cancelled);
             let mut state = self.analysis.state.lock().unwrap();
-            state.current.retain(|p| p != &path);
+            state.current.retain(|c| c.path != path);
+            // Following, a file placed meanwhile was left out of the index till
+            // now (index::grow): it is taken in, from the caches if they were made.
+            let placed_now = !matches!(result, Ok(None)) && self.running();
             match result {
                 Ok(Some(done)) => {
                     state.done += 1;
@@ -348,8 +384,33 @@ impl Engine {
                 }
             }
             drop(state);
+            if placed_now {
+                self.placed.store(true, Ordering::Relaxed);
+            }
             self.analysis.revision.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// Files no longer to analyse (taken off the timeline): those waiting
+    /// wait no more, one under way stops (what of it is done is kept).
+    pub fn analysis_drop(&self, paths: &[String]) -> Progress {
+        {
+            let mut state = self.analysis.state.lock().unwrap();
+            let gone: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+            state.waiting.retain(|p| !gone.contains(p));
+            for c in &state.current {
+                if gone.contains(&c.path) {
+                    c.stop.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        self.analysis.progress()
+    }
+
+    /// Whether the file waits to be analysed or is under way.
+    pub(crate) fn analysing(&self, path: &Path) -> bool {
+        let state = self.analysis.state.lock().unwrap();
+        state.waiting.iter().any(|p| p == path) || state.current.iter().any(|c| c.path == path)
     }
 }
 
@@ -363,6 +424,7 @@ fn analyse_file(
     cache: &Path,
     waves: &Path,
     parallel: bool,
+    progress: &AtomicU32,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Option<Done>> {
     let signature = index::signature(path)?;
@@ -390,7 +452,7 @@ fn analyse_file(
     if rhythm::read(path, &signature, waves).is_none() {
         parts.push(Part::Tempo(rhythm::Builder::new()));
     }
-    let made = match run_parts(path, parts, parallel, cancelled) {
+    let made = match run_parts(path, parts, parallel, duration, progress, cancelled) {
         // A part stopped on the way says so as an error.
         Err(_) if cancelled() => return Ok(None),
         made => made?,
@@ -480,11 +542,22 @@ fn run_parts(
     path: &Path,
     parts: Vec<Part>,
     parallel: bool,
+    duration: f64,
+    progress: &AtomicU32,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Vec<Made>> {
     if parts.is_empty() {
         return Ok(Vec::new());
     }
+    // How far the decode is, by the frames it has given.
+    let mut frames = 0usize;
+    let mut advance = |count: usize, rate: u32| {
+        frames += count;
+        let whole = duration * rate as f64;
+        if whole > 0. {
+            progress.store(((frames as f64 / whole).min(1.) as f32).to_bits(), Ordering::Relaxed);
+        }
+    };
     let new_chunk = || Chunk { sums: Vec::new(), channels: Vec::new(), rate: 0 };
     if !parallel || parts.len() == 1 {
         let mut parts: Vec<Option<Part>> = parts.into_iter().map(Some).collect();
@@ -504,6 +577,7 @@ fn run_parts(
             }
         };
         decode::stream_frames(path, cancelled, |sums, channels, rate| {
+            advance(sums.len(), rate);
             chunk.add(sums, channels, rate);
             if chunk.full() {
                 feed(&chunk, &mut parts);
@@ -556,6 +630,7 @@ fn run_parts(
             }
         };
         let decoded = decode::stream_frames(path, cancelled, |sums, channels, rate| {
+            advance(sums.len(), rate);
             chunk.add(sums, channels, rate);
             if chunk.full() {
                 send(std::mem::replace(&mut chunk, new_chunk()), &mut senders);

@@ -364,6 +364,12 @@ pub(super) fn grow(
     let mut targets = old.targets.clone();
     let first = targets.len();
     for entry in new {
+        // Being analysed: following goes on as it was, and takes it in from
+        // the caches once the analysis is done (it sets `placed` again).
+        if engine.analysing(Path::new(&entry.path)) {
+            log(engine, session, Level::Info, Stage::Index, format!("{} · 正在分析，分析完加入跟随", entry.title));
+            continue;
+        }
         let Ok(before) = signature(Path::new(&entry.path)) else {
             log(engine, session, Level::Warn, Stage::Index, format!("素材文件不可用，暂不加入索引：{}", entry.title));
             continue;

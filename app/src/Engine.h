@@ -137,6 +137,9 @@ public:
     Q_INVOKABLE static QUrl fileUrl(const QString &path) { return QUrl::fromLocalFile(path); }
     // Whether a file URL is a folder (one dropped on the files' column is added).
     Q_INVOKABLE static bool isFolder(const QUrl &url);
+    // The videos and pictures in these folders and the folders in them, by
+    // name within each, at most 2000 a folder (素材's 文件夹).
+    Q_INVOKABLE static QList<QUrl> mediaIn(const QList<QUrl> &folders);
     // The pictures on the clipboard, to post on the board (⌘V): picture
     // files copied, else a picture itself, saved as a PNG under the data
     // folder's `pasted` (a sticker needs a file); none, an empty list.
@@ -159,6 +162,9 @@ public:
     // already are passed over.
     Q_INVOKABLE void analyse(const QList<QUrl> &urls);
     Q_INVOKABLE void stopAnalysis();
+    // Files (file URLs) taken off the timeline: their analysis stops, those
+    // waiting wait no more.
+    Q_INVOKABLE void dropAnalysis(const QList<QUrl> &urls);
     // Whether the file (a file URL) is analysed as it is now; false until
     // known (asked in the background, then analysedRevision moves).
     Q_INVOKABLE bool isAnalysed(const QUrl &url);

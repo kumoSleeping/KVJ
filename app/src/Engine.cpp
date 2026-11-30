@@ -3,6 +3,7 @@
 #include "Awake.h"
 #include "Ending.h"
 #include "SystemSound.h"
+#include "WaveStrip.h"
 #include "kvj.h"
 
 #include <QClipboard>
@@ -198,6 +199,30 @@ bool Engine::isFolder(const QUrl &url)
     return url.isLocalFile() && QFileInfo(url.toLocalFile()).isDir();
 }
 
+QList<QUrl> Engine::mediaIn(const QList<QUrl> &folders)
+{
+    static const QStringList kinds{
+        QStringLiteral("*.mp4"), QStringLiteral("*.m4v"), QStringLiteral("*.mkv"), QStringLiteral("*.mov"),
+        QStringLiteral("*.webm"), QStringLiteral("*.png"), QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"),
+        QStringLiteral("*.gif"), QStringLiteral("*.webp"), QStringLiteral("*.svg"), QStringLiteral("*.bmp")};
+    QList<QUrl> out;
+    for (const QUrl &folder : folders) {
+        if (!folder.isLocalFile())
+            continue;
+        QStringList found;
+        QDirIterator it(folder.toLocalFile(), kinds, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext() && found.size() < 2000)
+            found.append(it.next());
+        std::sort(found.begin(), found.end());
+        for (const QString &path : std::as_const(found)) {
+            const QUrl url = QUrl::fromLocalFile(path);
+            if (!out.contains(url))
+                out.append(url);
+        }
+    }
+    return out;
+}
+
 QList<QUrl> Engine::pastedImages()
 {
     QList<QUrl> out;
@@ -352,6 +377,17 @@ void Engine::analyse(const QList<QUrl> &urls)
 void Engine::stopAnalysis()
 {
     call({{"cmd", "analysis_stop"}}, [this](const QJsonValue &) { poll(); }, false);
+}
+
+void Engine::dropAnalysis(const QList<QUrl> &urls)
+{
+    QJsonArray paths;
+    for (const QUrl &url : urls) {
+        if (url.isLocalFile())
+            paths.append(QDir::toNativeSeparators(url.toLocalFile()));
+    }
+    if (!paths.isEmpty())
+        call({{"cmd", "analysis_drop"}, {"paths", paths}}, [this](const QJsonValue &) { poll(); }, false);
 }
 
 bool Engine::isAnalysed(const QUrl &url)
@@ -757,6 +793,13 @@ void Engine::poll()
         analysis.insert("currentUrl", current.isEmpty() ? QString()
                                       : QUrl::fromLocalFile(QDir::fromNativeSeparators(current)).toString());
         const qint64 analysisRevision = analysis.value("revision").toLongLong();
+        // What the engine analyses, the timeline's waveforms and tempi wait for.
+        QSet<QString> held;
+        for (const QVariant &file : analysis.value("files").toList())
+            held.insert(file.toMap().value("path").toString());
+        for (const QVariant &path : analysis.value("queued").toList())
+            held.insert(path.toString());
+        WaveCache::instance()->hold(held);
         if (analysis != m_analysis) {
             m_analysis = analysis;
             emit analysisChanged();

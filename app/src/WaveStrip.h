@@ -46,6 +46,10 @@ public:
     QVariantList tempo(const QString &path);
     // Being looked for: not known yet, and the file has not turned out to have no audio.
     bool findingTempo(const QString &path);
+    // Files the engine is analysing (提前分析, and those waiting for it):
+    // left till it is done, then read from the caches it wrote, so no file
+    // is decoded twice over.
+    void hold(const QSet<QString> &paths);
 
 signals:
     void ready(const QString &path);
@@ -63,6 +67,7 @@ private:
     QStringList m_tempoQueue;
     QHash<QString, QVariantList> m_tempi;
     QSet<QString> m_tempoFailed;
+    QSet<QString> m_held;
     QString m_cacheDir;
     QThread *m_thread = nullptr;
 };

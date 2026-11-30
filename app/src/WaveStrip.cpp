@@ -106,6 +106,15 @@ bool WaveCache::findingTempo(const QString &path)
     return !path.isEmpty() && !m_tempi.contains(path) && !m_tempoFailed.contains(path);
 }
 
+void WaveCache::hold(const QSet<QString> &paths)
+{
+    QMutexLocker lock(&m_mutex);
+    if (m_held == paths)
+        return;
+    m_held = paths;
+    m_wake.wakeAll();
+}
+
 void WaveCache::run()
 {
     const QByteArray cacheDir = QDir::toNativeSeparators(m_cacheDir).toUtf8();
@@ -115,13 +124,26 @@ void WaveCache::run()
         bool wave = true;
         {
             QMutexLocker lock(&m_mutex);
-            while (m_queue.isEmpty() && m_tempoQueue.isEmpty() && !m_stop)
+            // Waveforms first: the strip is blank without one, the tempo lane
+            // only bare. One the engine is analysing waits for it.
+            const auto next = [this](const QStringList &queue) {
+                for (const QString &p : queue) {
+                    if (!m_held.contains(p))
+                        return p;
+                }
+                return QString();
+            };
+            for (;;) {
+                if (m_stop)
+                    return;
+                path = next(m_queue);
+                wave = !path.isEmpty();
+                if (!wave)
+                    path = next(m_tempoQueue);
+                if (!path.isEmpty())
+                    break;
                 m_wake.wait(&m_mutex);
-            if (m_stop)
-                return;
-            // Waveforms first: the strip is blank without one, the tempo lane only bare.
-            wave = !m_queue.isEmpty();
-            path = wave ? m_queue.first() : m_tempoQueue.first();
+            }
         }
         const QByteArray file = QDir::toNativeSeparators(path).toUtf8();
         if (!wave) {
