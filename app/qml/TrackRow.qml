@@ -87,10 +87,6 @@ Item {
     readonly property int barHeight: 32
     // The previews take no room: they stand over the bar and what is above it.
     readonly property int previewHeight: 0
-    // The room on the bar between the time and the play keys, in the row's
-    // pixels (the Timeline puts 声学追踪's keys there).
-    readonly property real freeLeft: timeText.x + timeText.width + 12
-    readonly property real freeRight: middle.x - 16
     readonly property int overviewHeight: 20
     readonly property int rulerHeight: 16
     // The audience sees this track and nothing else.
@@ -635,7 +631,7 @@ Item {
             // Standing on the whole-row bar, over the keys above it.
             y: row.barHeight - height
             width: parent.width
-            height: 84
+            height: 66
             readonly property real boxH: height - 8
             readonly property real boxW: Math.round(boxH * 16 / 9)
             function along(t) {

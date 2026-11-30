@@ -33,12 +33,32 @@ TitleBarInset unifyTitleBar(QWindow *window)
     return inset;
 }
 
-void showWindowKeys(QWindow *window, bool shown)
+static NSWindow *nsWindow(QWindow *window)
 {
     if (QGuiApplication::platformName() != QLatin1String("cocoa"))
-        return;
+        return nil;
     NSView *view = (__bridge NSView *)reinterpret_cast<void *>(window->winId());
-    NSWindow *ns = view.window;
+    return view.window;
+}
+
+void attachWindow(QWindow *parent, QWindow *child)
+{
+    NSWindow *p = nsWindow(parent);
+    NSWindow *c = nsWindow(child);
+    if (!p || !c || c.parentWindow == p)
+        return;
+    [p addChildWindow:c ordered:NSWindowAbove];
+}
+
+void keepWindowAspect(QWindow *window, double aspect)
+{
+    if (NSWindow *ns = nsWindow(window))
+        ns.contentAspectRatio = NSMakeSize(aspect * 1000.0, 1000.0);
+}
+
+void showWindowKeys(QWindow *window, bool shown)
+{
+    NSWindow *ns = nsWindow(window);
     if (!ns)
         return;
     for (NSWindowButton kind : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton})

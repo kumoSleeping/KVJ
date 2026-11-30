@@ -672,7 +672,8 @@ ColumnLayout {
                             if (!composer.layerCarried && Math.hypot(mouse.x - from.x, mouse.y - from.y) > 6)
                                 composer.layerCarried = chip.sid
                             if (composer.layerCarried)
-                                composer.layerAt = mapToItem(composer, mouse.x, mouse.y)
+                                // (Through the screen: the chip is on the timeline's window.)
+                                composer.layerAt = composer.mapFromGlobal(mapToGlobal(mouse.x, mouse.y))
                         }
                         onReleased: mouse => {
                             if (mouse.button === Qt.RightButton) {

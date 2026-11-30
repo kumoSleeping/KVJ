@@ -44,7 +44,6 @@ qt_add_qml_module(KVJ
         qml/Assistants.qml
         qml/Live.qml
         qml/Stage.qml
-        qml/Splitter.qml
         qml/StatusLight.qml
         qml/Sticker.qml
         qml/ImageSource.qml
@@ -171,6 +170,7 @@ qt_add_qml_module(KVJ
         qml/emoji/1f440.webp
     SOURCES
         src/Engine.h src/Engine.cpp
+        src/WindowGroup.h src/WindowGroup.cpp
         src/VideoSurface.h src/VideoSurface.cpp
         src/VideoPlayer.h src/VideoPlayer.cpp
         src/PictureSource.h src/PictureSource.cpp

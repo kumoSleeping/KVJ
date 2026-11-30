@@ -10,3 +10,11 @@ TitleBarInset unifyTitleBar(QWindow *)
 void showWindowKeys(QWindow *, bool)
 {
 }
+
+void attachWindow(QWindow *, QWindow *)
+{
+}
+
+void keepWindowAspect(QWindow *, double)
+{
+}

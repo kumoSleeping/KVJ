@@ -50,7 +50,7 @@ Rectangle {
     // At its least: the top line and one row at its least; the host gives
     // it more (the picture's leftover height), which goes to the row's lane.
     readonly property real topLineHeight: Math.max(28, keysSlot.implicitHeight)
-    readonly property real leastHeight: 12 + topLineHeight + 4 + minRowHeight
+    readonly property real leastHeight: 12 + topLineHeight + 2 + followLineHeight + 4 + minRowHeight
     implicitHeight: leastHeight
 
     property var entries: []
@@ -64,7 +64,7 @@ Rectangle {
     property SourceTextures textures: null
     property int followTrack: 0
     readonly property int minRowHeight: 168
-    readonly property int rowHeight: Math.max(minRowHeight, Math.floor((height - 12 - topLineHeight - 4 + rowGap) / Math.max(1, rows.length) - rowGap))
+    readonly property int rowHeight: Math.max(minRowHeight, Math.floor((height - 12 - topLineHeight - 2 - followLineHeight - 4 + rowGap) / Math.max(1, rows.length) - rowGap))
     readonly property int mainRowHeight: rowHeight
     readonly property int rowGap: 6
 
@@ -72,9 +72,10 @@ Rectangle {
     // (`keysInset` in from the rows' left edge), so they share it with the
     // timeline's own keys.
     readonly property Item keysHost: keysSlot
-    // Where the host puts 声学追踪's keys: on the main row's bar, in the room
-    // between its time and its play keys.
-    readonly property Item followHost: followSlot
+    // Where the host puts 声学追踪 (its three keys and what sets it): a line
+    // of its own under the top line.
+    readonly property Item followHost: followLine
+    readonly property int followLineHeight: 30
     property real keysInset: 0
 
     signal pickSource(string key)
@@ -271,6 +272,32 @@ Rectangle {
         }
         return ""
     }
+    // A drag carried from another window (the library in the picture's
+    // window): `p` where the pointer is (this item's coordinates), or null
+    // once it is gone; then what it carried let go there.
+    function dragFromAfar(p, title) {
+        const q = p ? rowsBox.mapFromItem(line, p.x, p.y) : null
+        if (!q || q.x < 0 || q.y < 0 || q.x > rowsBox.width || q.y > rowsBox.height) {
+            dragging = false
+            return
+        }
+        dropTitle = title
+        dragX = q.x
+        dragY = q.y
+        dragWidth = rowsBox.width
+        dragging = true
+    }
+    function dropFromAfar(ids, urls) {
+        const z = dropZone
+        dragging = false
+        if (!z.kind)
+            return
+        const videos = Array.prototype.slice.call(urls || []).map(u => String(u)).filter(u => /\.(mp4|m4v|mkv|mov|webm)$/i.test(u))
+        if (ids && ids.length)
+            dropEntries(Array.prototype.slice.call(ids), z.track, z.append)
+        else if (videos.length)
+            dropFiles(videos, z.track, z.append)
+    }
     function land(drop) {
         const z = dropZone
         const src = drop.source
@@ -396,6 +423,13 @@ Rectangle {
             }
         }
 
+        // —— 声学追踪 (the host's), a line of its own ——
+        Item {
+            id: followLine
+            Layout.fillWidth: true
+            Layout.preferredHeight: line.followLineHeight
+        }
+
         // —— The rows, one or two (单轨) ——
         Item {
             id: rowsBox
@@ -405,7 +439,7 @@ Rectangle {
 
             Column {
                 id: rowColumn
-                // Over 声学追踪's keys, for the previews that stand over the bar.
+                // Over 声学追踪's line, for the previews that stand over the bar.
                 z: 21
                 width: parent.width
                 spacing: line.rowGap
@@ -425,17 +459,6 @@ Rectangle {
                 }
             }
 
-            // 声学追踪's keys (the host's), over the main row's bar.
-            Item {
-                id: followSlot
-                readonly property var main: line.rowItems.find(r => !!r && r.main) || null
-                visible: !!main
-                z: 20
-                x: main ? main.freeLeft : 0
-                y: main ? main.y : 0
-                width: main ? Math.max(0, main.freeRight - main.freeLeft) : 0
-                height: main ? main.barHeight : 0
-            }
             // Entries from the drawer and files from the desktop, onto a track.
             DropArea {
                 anchors.fill: parent

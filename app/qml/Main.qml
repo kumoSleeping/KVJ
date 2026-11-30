@@ -19,11 +19,12 @@ import KVJ
 // shows only the picture.
 ApplicationWindow {
     id: app
-    // Made for a large screen: as much of it as it has, up to 2560 × 1440.
-    width: Math.min(2560, Screen.desktopAvailableWidth)
-    height: Math.min(1440, Screen.desktopAvailableHeight)
-    minimumWidth: 1280
-    minimumHeight: 760
+    // The picture's window; the side and the timeline are windows of their
+    // own beside it (below). Laid out on the screen at start (fitToScreen).
+    width: 1280
+    height: 720
+    minimumWidth: 480
+    minimumHeight: 270
     visible: true
     title: "KVJ"
     color: Theme.bg
@@ -106,23 +107,29 @@ ApplicationWindow {
     // it go a moment later. Full screen keeps the window's buttons the
     // system's.
     property bool topShown: false
-    readonly property bool topWanted: topBar.holding
-        || (edgeHover.hovered && edgeHover.point.position.y < (topShown ? topBar.height + 16 : 10))
-    onTopWantedChanged: {
-        if (topWanted) {
+    function topWanted() {
+        return topBar.holding || (edgeHover.hovered && edgeHover.point.position.y < (topShown ? topBar.height + 16 : 10))
+    }
+    // Asked whenever the pointer moves over the window or 关于 opens or closes.
+    function updateTop() {
+        if (topWanted()) {
             topHide.stop()
             topShown = true
-        } else {
+        } else if (topShown && !topHide.running) {
             topHide.restart()
         }
     }
     Timer {
         id: topHide
         interval: 450
-        onTriggered: app.topShown = app.topWanted
+        onTriggered: if (!app.topWanted()) app.topShown = false
+    }
+    Connections {
+        target: topBar
+        function onHoldingChanged() { app.updateTop() }
     }
     property bool windowKeysShown: topShown || visibility === Window.FullScreen
-    // The side's width and the timeline's height as dragged; 0: the window's.
+    // The side's width and the timeline's height as sized; at their least below that.
     property real sideWidth: 0
     property real bottomHeight: 0
     Settings {
@@ -464,6 +471,14 @@ ApplicationWindow {
         case "revert": Switcher.revert(); break
         case "library": app.libraryShown = Number(w[1] || 0) > 0; break
         case "boardzoom": mixer.setZoom(Number(w[1] || 1)); break
+        // The three windows: where they are, and the side's and the
+        // timeline's pictures saved into folder w[1].
+        case "windows":
+            if (w[1]) {
+                sideWin.contentItem.grabToImage(r => r.saveToFile(w[1] + "/side.png"))
+                footWin.contentItem.grabToImage(r => r.saveToFile(w[1] + "/foot.png"))
+            }
+            return [app, sideWin, footWin].map(x => x.x + "," + x.y + " " + x.width + "x" + x.height + (x.visible ? "" : " hidden")).join(" | ")
         case "dragsim":
             timeline.dropTitle = "测试.mp4"
             timeline.dragWidth = timeline.width
@@ -1013,191 +1028,268 @@ ApplicationWindow {
         function onDarkChanged() { app.applyScheme() }
     }
 
-    ColumnLayout {
+    // —— The picture's window: the board, filling it; the library a drawer
+    // over its left ——
+    Item {
+        id: canvas
         anchors.fill: parent
-        spacing: 0
+        readonly property real aspect: Math.max(0.2, desk.aspect)
 
-        // Three blocks that move together, each only sized: the picture
-        // (the board) at the top left, against the window's edges; the side
-        // at its right (声学追踪's settings, when they fit, and the rails);
-        // the timeline across the foot. The gaps between them are dragged
-        // to size them (a double-click gives the sizes back to the window);
-        // by itself the window makes the picture as large as it can with
-        // the side at its least and the timeline at its least. The library
-        // is a drawer over the picture's left.
-        Item {
-            id: canvas
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            readonly property real aspect: Math.max(0.2, desk.aspect)
-            // The side's width: as set by dragging, else what the picture
-            // leaves (never less than the rails, nor so much the picture
-            // has under 320).
-            readonly property real leastSide: rails.implicitWidth + Theme.gap
-            readonly property real autoSide: app.width - Theme.gap - Math.max(320, Math.min(app.width - Theme.gap - leastSide,
-                                                     (app.height - timeline.leastHeight - Theme.gap) * aspect))
-            readonly property real sideW: Math.max(leastSide, Math.min(app.width - Theme.gap - 320,
-                                                     app.sideWidth > 0 ? app.sideWidth : autoSide))
-            // 声学追踪's column fits beside the rails (else its settings fold into ⋯).
-            readonly property bool sideShown: sideW - rails.implicitWidth - Theme.gap >= 200
-
-            // —— The board: the picture as the audience will see it and
-            // where it is made ——
-            Composer {
-                id: mixer
-                x: 0
-                y: 0
-                width: canvas.width - canvas.sideW - Theme.gap
-                height: canvas.height
-                sources: app.sources
-                textures: desk.textures
-                aspect: desk.aspect
-                entry: projection.entry
-                output: desk
-                cameraIds: app.cameraIds
-                keysHost: timeline.keysHost
-                zoomHost: topBar.zoomSlot
-                onAddCamera: id => app.addCamera(id)
-                onRemoveCamera: key => app.removeCamera(key)
-            }
-
-            // The gap between the picture and the side, dragged to size them.
-            Splitter {
-                vertical: true
-                x: mixer.width
-                width: Theme.gap
-                height: canvas.height
-                value: canvas.sideW
-                sign: -1
-                onMoved: v => app.sideWidth = Math.max(canvas.leastSide, Math.min(app.width - Theme.gap - 320, v))
-                onReset: app.sideWidth = 0
-            }
-
-            // —— The side: 声学追踪's settings (its keys are on the
-            // timeline's track bar) when they fit, and the rails of the
-            // reactions and the effects at the window's right edge ——
-            RowLayout {
-                x: mixer.width + Theme.gap
-                width: canvas.sideW - Theme.gap
-                height: canvas.height
-                spacing: Theme.gap
-                FollowStrip {
-                    id: strip
-                    visible: canvas.sideShown
-                    compact: !canvas.sideShown
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.topMargin: Math.max(Theme.gap, app.titleHeight)
-                    app: app
-                    barHost: timeline.followHost
-                }
-                Item {
-                    visible: !canvas.sideShown
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    id: rails
-                    Layout.fillHeight: true
-                    Layout.fillWidth: false
-                    Layout.topMargin: Math.max(Theme.gap, app.titleHeight)
-                    Layout.rightMargin: 4
-                    spacing: 4
-                    Reactions {
-                        Layout.fillHeight: true
-                    }
-                    Effects {
-                        Layout.fillHeight: true
-                    }
-                }
-            }
-
-            // —— The library: a drawer over the picture's left, the folders
-            // on this computer (⌘B, or the key at the top left) ——
-            Rectangle {
-                id: libraryPane
-                visible: app.libraryShown
-                z: 20
-                x: 0
-                y: 0
-                width: 300
-                height: canvas.height
-                color: Theme.bg
-                // Its edge over the picture.
-                Rectangle {
-                    anchors.right: parent.right
-                    width: 1
-                    height: parent.height
-                    color: Theme.line
-                }
-                Library {
-                    id: library
-                    anchors.fill: parent
-                    anchors.margins: Theme.gap
-                    anchors.topMargin: Math.max(Theme.gap, app.titleHeight)
-                    anchors.rightMargin: Theme.gap + 1
-                    composer: mixer
-                    app: app
-                }
-            }
-
-            // The output and the sources' light copies; it takes no room.
-            Desk {
-                id: desk
-                source: projection.surface
-                entry: projection.entry
-                projection: projection
-                sound: sound
-                sourceIds: app.sources.map(s => s.id)
-                monitorWidth: mixer.pictureWidth
-            }
-        }
-
-        // The gap between the picture and the timeline, dragged to size them.
-        Splitter {
-            vertical: false
-            Layout.fillWidth: true
-            Layout.preferredHeight: Theme.gap
-            value: timeline.setHeight
-            sign: -1
-            onMoved: v => app.bottomHeight = Math.max(timeline.leastHeight, Math.min(app.height - Theme.gap - 200, v))
-            onReset: app.bottomHeight = 0
-        }
-
-        // —— The player's timeline, across the whole foot ——
-        Timeline {
-            id: timeline
-            objectName: "timeline"
-            Layout.fillWidth: true
-            // As set by dragging the gap over it, else whatever height the
-            // picture leaves at its largest.
-            readonly property real autoHeight: app.height - Theme.gap
-                - Math.min(app.width - Theme.gap - canvas.leastSide, (app.height - leastHeight - Theme.gap) * canvas.aspect) / canvas.aspect
-            readonly property real setHeight: Math.max(leastHeight, Math.min(app.height - Theme.gap - 200,
-                                                       app.bottomHeight > 0 ? app.bottomHeight : autoHeight))
-            Layout.preferredHeight: setHeight
-            Layout.minimumHeight: leastHeight
-            entries: app.mainEntries
-            // Entries dragged from the drawer or files from the Finder
-            // onto the row replace what is on the track, or go after it.
-            tracks: app.trackRows
+        // —— The board: the picture as the audience will see it and where
+        // it is made, against the window's edges ——
+        Composer {
+            id: mixer
+            anchors.fill: parent
+            sources: app.sources
             textures: desk.textures
-            followTrack: app.followTrack
-            onPickSource: key => app.pickSource(key)
-            onClearTrack: track => app.clearTrack(track)
-            onTakeLive: key => mixer.takeLive(key)
-            onBringUp: key => mixer.bringUp(key)
-            // The board's keys under its picture's left edge, as far as room allows.
-            keysInset: mixer.x + mixer.keysInset
-            // Done once the drop is over: the rows are made anew by it.
-            onDropEntries: (ids, track, append) => Qt.callLater(append ? app.placeOn : app.replaceOn, ids, track)
-            onDropFiles: (urls, track, append) => Qt.callLater(app.dropFilesOn, urls, track, append)
-            onRemoveEntry: id => Qt.callLater(app.takeOff, id)
-            setId: app.currentSet ? app.currentSet.id : ""
-            setName: app.currentSet ? app.currentSet.name : ""
-            running: app.running
-            phase: app.phase
-            player: app
+            aspect: desk.aspect
+            entry: projection.entry
+            output: desk
+            cameraIds: app.cameraIds
+            keysHost: timeline.keysHost
+            zoomHost: topBar.zoomSlot
+            onAddCamera: id => app.addCamera(id)
+            onRemoveCamera: key => app.removeCamera(key)
         }
+
+        // —— The library: a drawer over the picture's left, the folders
+        // on this computer (⌘B, or the key at the top left) ——
+        Rectangle {
+            id: libraryPane
+            visible: app.libraryShown
+            z: 20
+            width: 300
+            height: canvas.height
+            color: Theme.bg
+            // Its edge over the picture.
+            Rectangle {
+                anchors.right: parent.right
+                width: 1
+                height: parent.height
+                color: Theme.line
+            }
+            Library {
+                id: library
+                anchors.fill: parent
+                anchors.margins: Theme.gap
+                anchors.topMargin: Math.max(Theme.gap, app.titleHeight)
+                anchors.rightMargin: Theme.gap + 1
+                composer: mixer
+                app: app
+            }
+        }
+
+        // The output and the sources' light copies; it takes no room.
+        Desk {
+            id: desk
+            source: projection.surface
+            entry: projection.entry
+            projection: projection
+            sound: sound
+            sourceIds: app.sources.map(s => s.id)
+            monitorWidth: mixer.pictureWidth
+        }
+    }
+
+    // —— The two other windows: the side (the rails of the reactions and
+    // the effects) at the picture's right, the timeline under both. They go
+    // with the picture's window (macOS: its child windows) and are only
+    // sized: the side by its right edge, the timeline by its foot (a
+    // double-click there gives the size back). ——
+    readonly property real windowGap: 8
+    readonly property real sideW: Math.max(rails.implicitWidth + 2 * Theme.gap, app.sideWidth)
+    readonly property real footH: Math.max(timeline.leastHeight + 2 * Theme.gap, app.bottomHeight)
+    readonly property bool companions: app.visible && app.visibility !== Window.Minimized
+                                       && app.visibility !== Window.FullScreen
+
+    Window {
+        id: sideWin
+        flags: Qt.Window | Qt.FramelessWindowHint
+        color: "transparent"
+        title: "KVJ"
+        visible: app.companions
+        x: app.x + app.width + app.windowGap
+        y: app.y
+        width: app.sideW
+        height: app.height
+        onVisibleChanged: if (visible) Qt.callLater(() => WindowGroup.attach(app, sideWin))
+        Pane {
+            edge: "right"
+            value: app.sideW
+            onSized: v => app.sideWidth = v
+            RowLayout {
+                id: rails
+                anchors.fill: parent
+                anchors.margins: Theme.gap
+                anchors.rightMargin: Theme.gap - 4
+                spacing: 4
+                Item { Layout.fillWidth: true }
+                Reactions {
+                    Layout.fillHeight: true
+                }
+                Effects {
+                    Layout.fillHeight: true
+                }
+            }
+        }
+    }
+
+    Window {
+        id: footWin
+        flags: Qt.Window | Qt.FramelessWindowHint
+        color: "transparent"
+        title: "KVJ"
+        visible: app.companions
+        x: app.x
+        y: app.y + app.height + app.windowGap
+        width: app.width + app.windowGap + app.sideW
+        height: app.footH
+        onVisibleChanged: if (visible) Qt.callLater(() => WindowGroup.attach(app, footWin))
+        Pane {
+            id: footPane
+            edge: "bottom"
+            value: app.footH
+            onSized: v => app.bottomHeight = v
+            // —— The player's timeline ——
+            Timeline {
+                id: timeline
+                objectName: "timeline"
+                anchors.fill: parent
+                anchors.margins: 4
+                color: "transparent"
+                    tracks: app.trackRows
+                    textures: desk.textures
+                    followTrack: app.followTrack
+                    onPickSource: key => app.pickSource(key)
+                    onClearTrack: track => app.clearTrack(track)
+                    onTakeLive: key => mixer.takeLive(key)
+                    onBringUp: key => mixer.bringUp(key)
+                    keysInset: 0
+                    // Done once the drop is over: the rows are made anew by it.
+                    onDropEntries: (ids, track, append) => Qt.callLater(append ? app.placeOn : app.replaceOn, ids, track)
+                    onDropFiles: (urls, track, append) => Qt.callLater(app.dropFilesOn, urls, track, append)
+                    onRemoveEntry: id => Qt.callLater(app.takeOff, id)
+                    setId: app.currentSet ? app.currentSet.id : ""
+                    setName: app.currentSet ? app.currentSet.name : ""
+                    running: app.running
+                    phase: app.phase
+                    player: app
+            }
+            // 声学追踪, on the track bar beside its three keys.
+            FollowStrip {
+                id: strip
+                app: app
+                barHost: timeline.followHost
+            }
+            // An entry or file carried over from the library (in the
+            // picture's window) while the pointer is over this window.
+            Rectangle {
+                visible: app.draggingEntries && app.ghostHere
+                z: 1000
+                x: app.ghostAt.x - width / 2
+                y: app.ghostAt.y - height / 2
+                width: Math.min(260, ghostFar.implicitWidth + 24)
+                height: 30
+                radius: Theme.radius
+                color: Theme.raised
+                border.width: 1
+                border.color: Theme.line
+                opacity: 0.92
+                Text {
+                    id: ghostFar
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, 236)
+                    text: entryGhost.title
+                    font.pixelSize: Theme.sizeSm
+                    font.weight: Font.Medium
+                    color: Theme.text
+                    elide: Text.ElideRight
+                }
+            }
+        }
+    }
+
+    // A companion window's ground: rounded, its edge drawn (it floats over
+    // the desktop). Pressed where nothing else takes the press it moves the
+    // three windows together; its far edge (`edge`: "right" or "bottom")
+    // sizes it: sized(value), 0 on a double-click.
+    component Pane: Rectangle {
+        id: pane
+        property string edge: "right"
+        property real value: 0
+        signal sized(real value)
+        anchors.fill: parent
+        radius: Theme.radiusLg
+        color: Theme.bg
+        border.width: 1
+        border.color: Theme.line
+        MouseArea {
+            anchors.fill: parent
+            property point from
+            property point base
+            onPressed: m => {
+                from = mapToGlobal(m.x, m.y)
+                base = Qt.point(app.x, app.y)
+            }
+            onPositionChanged: m => {
+                if (!pressed)
+                    return
+                const p = mapToGlobal(m.x, m.y)
+                app.x = Math.round(base.x + p.x - from.x)
+                app.y = Math.round(base.y + p.y - from.y)
+            }
+        }
+        MouseArea {
+            readonly property bool across: pane.edge === "right"
+            z: 100
+            x: across ? parent.width - 6 : 0
+            y: across ? 0 : parent.height - 6
+            width: across ? 6 : parent.width
+            height: across ? parent.height : 6
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: across ? Qt.SizeHorCursor : Qt.SizeVerCursor
+            property real from: 0
+            property real base: 0
+            onPressed: m => {
+                const p = mapToGlobal(m.x, m.y)
+                from = across ? p.x : p.y
+                base = pane.value
+            }
+            onPositionChanged: m => {
+                if (!pressed)
+                    return
+                const p = mapToGlobal(m.x, m.y)
+                pane.sized(Math.round(base + (across ? p.x : p.y) - from))
+            }
+            onDoubleClicked: pane.sized(0)
+        }
+    }
+
+    // The three windows laid out on the screen the picture's window is on:
+    // the picture as large as it can be with the side at its least and the
+    // timeline at its least, the timeline taking what height is left, the
+    // three in the middle across. At start, and in place of maximising.
+    function fitToScreen() {
+        const r = WindowGroup.available(app)
+        const a = canvas.aspect
+        const g = app.windowGap
+        // The system's title bar over the picture's window (where it keeps it).
+        const top = app.titleHeight > 0 ? 0 : 32
+        const least = timeline.leastHeight + 2 * Theme.gap
+        const w = Math.max(480, Math.min(r.width - 2 * g - app.sideW, (r.height - top - 2 * g - least) * a))
+        const h = Math.round(w / a)
+        app.visibility = Window.Windowed
+        app.width = Math.round(w)
+        app.height = h
+        app.bottomHeight = Math.max(least, Math.floor(r.height - top - h - 2 * g))
+        app.x = Math.round(r.x + (r.width - (w + g + app.sideW)) / 2)
+        app.y = Math.round(r.y + top + g / 2)
+    }
+    onWindowKeysShownChanged: Qt.callLater(() => WindowGroup.showKeys(app, app.windowKeysShown))
+    Connections {
+        target: desk
+        function onAspectChanged() { WindowGroup.keepAspect(app, canvas.aspect) }
     }
 
     // Files dragged from the left (Library): this stand-in follows the
@@ -1220,17 +1312,32 @@ ApplicationWindow {
         app.entryDragMove(at)
         app.draggingEntries = true
     }
+    // Over the timeline's window the drag is the timeline's to judge (an
+    // internal drag stays in its window): where the pointer is there.
+    property bool ghostHere: false
+    property point ghostAt
     function entryDragMove(at) {
         entryGhost.x = at.x - entryGhost.width / 2
         entryGhost.y = at.y - entryGhost.height / 2
+        const gx = app.x + at.x - footWin.x
+        const gy = app.y + at.y - footWin.y
+        app.ghostHere = footWin.visible && gx >= 0 && gy >= 0 && gx < footWin.width && gy < footWin.height
+        app.ghostAt = Qt.point(gx, gy)
+        timeline.dragFromAfar(app.ghostHere ? timeline.mapFromItem(footPane, gx, gy) : null, entryGhost.title)
     }
     function entryDragEnd(drop) {
         if (!app.draggingEntries)
             return
-        if (drop)
-            entryGhost.Drag.drop()
-        else
+        if (drop && app.ghostHere) {
             entryGhost.Drag.cancel()
+            timeline.dropFromAfar(entryGhost.entryIds, entryGhost.fileUrls)
+        } else if (drop) {
+            entryGhost.Drag.drop()
+        } else {
+            entryGhost.Drag.cancel()
+        }
+        timeline.dragFromAfar(null, "")
+        app.ghostHere = false
         app.draggingEntries = false
     }
     // The drawer's list is made anew whenever an entry changes, the row a
@@ -1248,6 +1355,8 @@ ApplicationWindow {
         // Where the pointer is, for the top bar (it only watches).
         HoverHandler {
             id: edgeHover
+            onPointChanged: app.updateTop()
+            onHoveredChanged: app.updateTop()
         }
     }
 
@@ -1279,7 +1388,7 @@ ApplicationWindow {
         property string title: ""
         parent: app.contentItem
         z: 1000
-        visible: app.draggingEntries
+        visible: app.draggingEntries && !app.ghostHere
         width: Math.min(260, ghostText.implicitWidth + 24)
         height: 30
         radius: Theme.radius
@@ -1307,6 +1416,10 @@ ApplicationWindow {
     // `--add <file or folder>` adds it at start, the same way the add keys do.
     Component.onCompleted: {
         Qt.callLater(app.noteShown)
+        Qt.callLater(() => {
+            WindowGroup.keepAspect(app, canvas.aspect)
+            app.fitToScreen()
+        })
         const args = Qt.application.arguments
         for (let i = 0; i + 1 < args.length; ++i)
             if (args[i] === "--add")
@@ -1326,7 +1439,16 @@ ApplicationWindow {
     // How the window was last shown (maximised, full screen…), to bring it back
     // as it was when minimised.
     property int shownAs: Window.Windowed
-    onVisibilityChanged: if (visibility !== Window.Minimized && visibility !== Window.Hidden) shownAs = visibility
+    onVisibilityChanged: {
+        // Maximised, the picture's window would leave the side and the
+        // timeline off the screen: the three are laid out to fill it instead.
+        if (app.visibility === Window.Maximized) {
+            Qt.callLater(app.fitToScreen)
+            return
+        }
+        if (app.visibility !== Window.Minimized && app.visibility !== Window.Hidden)
+            app.shownAs = app.visibility
+    }
     MessageDialog {
         id: quitDialog
         title: "退出 KVJ？"

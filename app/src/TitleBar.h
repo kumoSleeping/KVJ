@@ -21,3 +21,7 @@ TitleBarInset unifyTitleBar(QWindow *window);
 // they come out with the top bar when the pointer reaches the window's top.
 // Nothing where the system keeps its title bar.
 void showWindowKeys(QWindow *window, bool shown);
+// `child` goes with `parent` as it moves (macOS: a child window).
+void attachWindow(QWindow *parent, QWindow *child);
+// The window's content keeps width / height `aspect` as it is sized (macOS).
+void keepWindowAspect(QWindow *window, double aspect);
