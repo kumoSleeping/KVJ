@@ -1,11 +1,11 @@
 <div align="center">
   <p>
-    <img src="docs/readme-assets/icon.png" width="88" height="88" alt="KVJ">
+    <img src="docs/readme-assets/icon.png" width="88" height="88" alt="SyncVJ Player">
   </p>
 
   <h1>
-    Kumo's<br>
-    <em>Video Jockey</em>
+    KDJ:<br>
+    <em>SyncVJ Player</em>
   </h1>
 
   <p>
@@ -18,14 +18,17 @@
 
   <br>
 
-  <img src="docs/readme-assets/01-desk.webp" alt="KVJ 主界面" width="920">
+  <img src="docs/readme-assets/01-effects.webp" alt="效果器、表情和贴图" width="920">
+  <br>
+  <img src="docs/readme-assets/02-library.webp" alt="媒体库与提前分析" width="455">
+  <img src="docs/readme-assets/03-follow.webp" alt="开始跟随" width="455">
 </div>
 
 ---
 
 [English](README.en.md)
 
-KVJ 是一款给 DJ 现场用的 VJ 播放器。**声学追踪**把 DJ 正在播放的声音和轨道上视频自带的声音比对，快速定位到对应的视频和位置，让视频同步播放；也可以手动调速和跳转。两条轨道和相机画面（实验性）可以在画板上摆成观众看到的画面，再叠加弹幕、表情、贴图和效果。支持 macOS 和 Windows。
+**SyncVJ Player**（旧代号 KVJ）是一款面向现场投放的轻量化 VJ 播放器，用声学算法自动追踪 DJ 正在放的音乐：**声学追踪**把 DJ 播放的声音和轨道上视频自带的声音比对，快速定位到对应的视频和位置，让画面同步播放，也可以手动调速和跳转。另附活跃现场、配合气氛的效果器，以及 emoji、文字、贴图等功能。支持 macOS 和 Windows。
 
 ## 下载 & 安装
 
@@ -46,7 +49,7 @@ KVJ 是一款给 DJ 现场用的 VJ 播放器。**声学追踪**把 DJ 正在播
 
 ### 声学追踪
 
-KVJ 会听 DJ 正在播放的声音，和追踪的轨道上各段视频自带的声音比对，快速定位到对应的视频、位置和速度，然后从那个位置、以同样的速度播放这段视频。它不识别歌名，只比对声音本身，所以视频里要带着和 DJ 播放的同一版本的声音。DJ 调快调慢，画面的速度会跟着变；DJ 跳到歌的另一段或换了一首，画面也会跳过去，跳之前会再确认一次，避免误切。重复的副歌这类相似的段落也能分清。声学追踪只靠声音工作，不需要连接 DJ 软件、不用 MIDI，也不用提前在视频上打点，接 Master、系统声音或麦克风都可以；选麦克风时会自动打开现场模式，适合嘈杂的房间。这样 VJ 就不用一直盯着 DJ 的操作手动对画面；对速和跳转也可以单独暂停，随时改回手动控制。
+SyncVJ Player 会听 DJ 正在播放的声音，和追踪的轨道上各段视频自带的声音比对，快速定位到对应的视频、位置和速度，然后从那个位置、以同样的速度播放这段视频。它不识别歌名，只比对声音本身，所以视频里要带着和 DJ 播放的同一版本的声音。DJ 调快调慢，画面的速度会跟着变；DJ 跳到歌的另一段或换了一首，画面也会跳过去，跳之前会再确认一次，避免误切。重复的副歌这类相似的段落也能分清。声学追踪只靠声音工作，不需要连接 DJ 软件、不用 MIDI，也不用提前在视频上打点，接 Master、系统声音或麦克风都可以；选麦克风时会自动打开现场模式，适合嘈杂的房间。这样 VJ 就不用一直盯着 DJ 的操作手动对画面；对速和跳转也可以单独暂停，随时改回手动控制。
 
 [声学追踪介绍 →](docs/acoustic-tracking.md)
 
@@ -79,7 +82,7 @@ KVJ 会听 DJ 正在播放的声音，和追踪的轨道上各段视频自带的
 ### 相机（实验性）
 
 - 「+ 相机」把摄像头画面作为图层加到画板上，和画面 1、画面 2 一样可以移动、缩放、遮罩、置顶，或放回预备。
-- 相机暂时断开时图层会留在原处并说明原因，接回后自动恢复；系统不给相机时 KVJ 不会卡住。
+- 相机暂时断开时图层会留在原处并说明原因，接回后自动恢复；系统不给相机时 SyncVJ Player 不会卡住。
 
 ## 从源码构建
 
@@ -98,7 +101,7 @@ Windows 上请在 Visual Studio 开发者命令提示符中运行以上命令。
 
 ## 许可证
 
-KVJ 以 [GNU GPL 3.0 或更高版本](LICENSE)发布，其声学追踪代码移植自 [KDJ](https://github.com/kumoSleeping/KDJ)。发行包静态链接 GPL-2.0-or-later
+SyncVJ Player 以 [GNU GPL 3.0 或更高版本](LICENSE)发布，其声学追踪代码移植自 [KDJ](https://github.com/kumoSleeping/KDJ)。发行包静态链接 GPL-2.0-or-later
 的 Rubber Band Library；对应源码和许可文本保存在
 [`vendor/rubberband`](vendor/rubberband)，其他说明见
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。

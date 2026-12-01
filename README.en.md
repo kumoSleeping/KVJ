@@ -1,11 +1,11 @@
 <div align="center">
   <p>
-    <img src="docs/readme-assets/icon.png" width="88" height="88" alt="KVJ">
+    <img src="docs/readme-assets/icon.png" width="88" height="88" alt="SyncVJ Player">
   </p>
 
   <h1>
-    Kumo's<br>
-    <em>Video Jockey</em>
+    KDJ:<br>
+    <em>SyncVJ Player</em>
   </h1>
 
   <p>
@@ -18,14 +18,17 @@
 
   <br>
 
-  <img src="docs/readme-assets/01-desk.webp" alt="KVJ main window" width="920">
+  <img src="docs/readme-assets/01-effects.webp" alt="Effects, reactions and stickers" width="920">
+  <br>
+  <img src="docs/readme-assets/02-library.webp" alt="Library and analysing ahead" width="455">
+  <img src="docs/readme-assets/03-follow.webp" alt="Start following" width="455">
 </div>
 
 ---
 
 [中文](README.md)
 
-KVJ is a VJ player for DJs playing live. **Acoustic tracking** (声学追踪) compares the sound the DJ is playing with the sound of the videos on a track, quickly finds the matching video and position, and plays it in sync; the speed and jumps can also be set by hand. The two tracks and camera pictures (experimental) are laid out on a board as the picture the audience sees, with danmaku, reactions, stickers and effects over it. macOS and Windows.
+**SyncVJ Player** (codename KVJ) is a lightweight VJ player made for live shows that follows the DJ's music by itself with an acoustic algorithm: **acoustic tracking** (声学追踪) compares the sound the DJ is playing with the sound of the videos on a track, quickly finds the matching video and position, and plays it in sync; the speed and jumps can also be set by hand. Effects to lift the room and match its mood come with it, along with emoji reactions, text and stickers. macOS and Windows.
 
 ## Download & install
 
@@ -39,14 +42,14 @@ These are the latest version's packages; every version is listed under [Releases
 </p>
 <!-- release-package-size-badges:end -->
 
-- **macOS**: open the DMG and drag KVJ into Applications. The app is not notarized; if macOS blocks the first launch, allow it under System Settings → Privacy & Security. Capturing system sound needs macOS 14.2 or later (screen-recording capture from 12.3); allow the microphone or system audio recording when KVJ first listens.
+- **macOS**: open the DMG and drag KVJ into Applications. The app is not notarized; if macOS blocks the first launch, allow it under System Settings → Privacy & Security. Capturing system sound needs macOS 14.2 or later (screen-recording capture from 12.3); allow the microphone or system audio recording when SyncVJ Player first listens.
 - **Windows**: unzip and run `bin\KVJ.exe`. If Windows reports a missing runtime, run `vc_redist.x64.exe` from the same folder first.
 
 ## Features
 
 ### Acoustic tracking
 
-KVJ listens to the sound the DJ is playing and compares it with the sound of the videos on the followed track, quickly finding the matching video, position and speed, and plays that video from that point at the same speed. It does not identify songs; it compares the sound itself, so the videos need to carry the same version of the sound the DJ plays. When the DJ speeds up or slows down, the picture's speed changes with it; when the DJ jumps to another part of the song or to another song, the picture jumps there too, after checking once more so that it does not cut by mistake. Repeated choruses and other similar passages are told apart. Acoustic tracking works from the sound alone: no connection to the DJ software, no MIDI and no cue points set in the videos beforehand; it can listen to the Master, the system's sound or a microphone, and choosing a microphone turns on room mode, made for noisy rooms. The VJ no longer has to watch the DJ and line the picture up by hand, and speed and jumps can each be paused to take control back at any time.
+SyncVJ Player listens to the sound the DJ is playing and compares it with the sound of the videos on the followed track, quickly finding the matching video, position and speed, and plays that video from that point at the same speed. It does not identify songs; it compares the sound itself, so the videos need to carry the same version of the sound the DJ plays. When the DJ speeds up or slows down, the picture's speed changes with it; when the DJ jumps to another part of the song or to another song, the picture jumps there too, after checking once more so that it does not cut by mistake. Repeated choruses and other similar passages are told apart. Acoustic tracking works from the sound alone: no connection to the DJ software, no MIDI and no cue points set in the videos beforehand; it can listen to the Master, the system's sound or a microphone, and choosing a microphone turns on room mode, made for noisy rooms. The VJ no longer has to watch the DJ and line the picture up by hand, and speed and jumps can each be paused to take control back at any time.
 
 [About acoustic tracking →](docs/acoustic-tracking.md) (Chinese)
 
@@ -79,7 +82,7 @@ KVJ listens to the sound the DJ is playing and compares it with the sound of the
 ### Cameras (experimental)
 
 - **+ 相机** adds a camera's picture to the board as a layer, which can be moved, sized, masked, raised or put back in 预备 like 画面 1 and 画面 2.
-- A camera that goes away for a moment keeps its place and says what is wrong, and comes back by itself; a camera the system will not give never freezes KVJ.
+- A camera that goes away for a moment keeps its place and says what is wrong, and comes back by itself; a camera the system will not give never freezes SyncVJ Player.
 
 ## Build from source
 
@@ -98,7 +101,7 @@ On Windows run these from a Visual Studio developer prompt.
 
 ## License
 
-KVJ is released under the [GNU GPL 3.0 or later](LICENSE); its acoustic tracking code is ported from [KDJ](https://github.com/kumoSleeping/KDJ). Release builds statically link the GPL-2.0-or-later
+SyncVJ Player is released under the [GNU GPL 3.0 or later](LICENSE); its acoustic tracking code is ported from [KDJ](https://github.com/kumoSleeping/KDJ). Release builds statically link the GPL-2.0-or-later
 Rubber Band Library; its source and license are kept in
 [`vendor/rubberband`](vendor/rubberband), and other notices are in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
