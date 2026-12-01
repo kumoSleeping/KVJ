@@ -1333,7 +1333,9 @@ ApplicationWindow {
             if (!app.pointerIn || !atEdge)
                 return false
             const p = app.pointer
-            const reach = 10
+            // The top bar comes out anywhere in the row it takes (on macOS the
+            // title bar's), not only at the very edge.
+            const reach = edge === "top" ? Math.max(10, height) : 10
             if (edge === "top" ? p.y < reach : edge === "bottom" ? p.y > app.height - reach
                     : edge === "left" ? p.x < reach : p.x > app.width - reach)
                 return true

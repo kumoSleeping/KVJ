@@ -159,17 +159,12 @@ Item {
 
     // 监听 or 跟随 asked again, with what it starts with: the input with its
     // channels, 现场模式 and 刷新 (chosen before it listens), 画面偏移, and for
-    // 跟随 its two helpers, 对速 and 跳转 (both on unless one is turned off
-    // here). Nothing changes until 开始.
+    // 跟随 with both its helpers, 对速 and 跳转, on. Nothing changes until 开始.
     Popup {
         id: confirm
         property int mode: 1
-        property bool tempoOn: true
-        property bool jumpOn: true
         function ask(m) {
             mode = m
-            tempoOn = !root.following || !root.app.aiLeads || !root.app.tempoPaused
-            jumpOn = !root.following || !root.app.aiLeads || !root.app.jumpPaused
             open()
         }
         function go() {
@@ -180,8 +175,7 @@ Item {
                     root.app.tempoPaused = root.app.jumpPaused = true
             } else {
                 root.app.follow()
-                root.app.tempoPaused = !tempoOn
-                root.app.jumpPaused = !jumpOn
+                root.app.tempoPaused = root.app.jumpPaused = false
             }
             close()
         }
@@ -256,24 +250,6 @@ Item {
                 OffsetKey { owner: root }
             }
             RowLayout {
-                visible: confirm.mode === 2
-                Layout.fillWidth: true
-                spacing: 6
-                Chip {
-                    text: "对速"
-                    on: confirm.tempoOn
-                    tip: "对速：画面速度跟着音乐走（关掉则速度归播放器）"
-                    onClicked: confirm.tempoOn = !confirm.tempoOn
-                }
-                Chip {
-                    text: "跳转"
-                    on: confirm.jumpOn
-                    tip: "跳转：偏离超过 2.5 秒或换了素材时，画面移到音乐所在的位置（关掉则播放和跳转归播放器）"
-                    onClicked: confirm.jumpOn = !confirm.jumpOn
-                }
-                Item { Layout.fillWidth: true }
-            }
-            RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: 2
                 spacing: 6
@@ -286,7 +262,7 @@ Item {
                 TextButton {
                     primary: true
                     text: confirm.mode === 1 ? "开始监听" : "开始跟随"
-                    enabled: (root.following || root.canStart) && (confirm.mode === 1 || confirm.tempoOn || confirm.jumpOn)
+                    enabled: (root.following || root.canStart)
                     onClicked: confirm.go()
                 }
             }
