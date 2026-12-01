@@ -313,10 +313,25 @@ include(GNUInstallDirs)
 install(TARGETS KVJ
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-qt_generate_deploy_qml_app_script(
+# What qt_generate_deploy_qml_app_script writes, with the program's path
+# quoted: "SyncVJ Player" has a space, which Qt's own script splits in two.
+if(APPLE)
+    set(kvj_deploy_exe "$<TARGET_FILE_NAME:KVJ>.app")
+    set(kvj_deploy_conf "")
+else()
+    set(kvj_deploy_exe "$<TARGET_FILE:KVJ>")
+    set(kvj_deploy_conf "GENERATE_QT_CONF")
+endif()
+qt6_generate_deploy_script(
     TARGET KVJ
     OUTPUT_SCRIPT deploy_script
-    NO_UNSUPPORTED_PLATFORM_ERROR)
+    CONTENT "
+qt6_deploy_qml_imports(TARGET KVJ PLUGINS_FOUND plugins_found)
+qt6_deploy_runtime_dependencies(
+    EXECUTABLE \"${kvj_deploy_exe}\"
+    ADDITIONAL_MODULES \${plugins_found}
+    ${kvj_deploy_conf})
+")
 install(SCRIPT ${deploy_script})
 if(APPLE)
     # Drop what Qt's deployment adds but KVJ never loads, keep one architecture.
