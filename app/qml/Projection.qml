@@ -9,7 +9,7 @@ import KVJ
 // operator's monitor and preview copy their picture from `surface`.
 Window {
     id: root
-    title: "KVJ 投屏"
+    title: "SyncVJ Player 投屏"
     color: "black"
     width: 960
     height: 540

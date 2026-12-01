@@ -364,7 +364,7 @@ void CameraSurface::evaluate()
         setHasFrame(false);
         clearPreviews();
         update();
-        setError(QStringLiteral("相机没有回应（系统的相机接口卡住了）：先移除这台相机，或重启 KVJ"));
+        setError(QStringLiteral("相机没有回应（系统的相机接口卡住了）：先移除这台相机，或重启 SyncVJ Player"));
         return;
     }
     if (m_hung)
@@ -418,7 +418,7 @@ void CameraSurface::evaluate()
         connect(m_devices, &QMediaDevices::videoInputsChanged, this, &CameraSurface::devicesChanged);
     }
     if (g_hung >= kMostHung) {
-        setError(QStringLiteral("系统的相机接口多次卡住：重启 KVJ 后再用相机"));
+        setError(QStringLiteral("系统的相机接口多次卡住：重启 SyncVJ Player 后再用相机"));
         return;
     }
     const QCameraDevice device = findDevice();

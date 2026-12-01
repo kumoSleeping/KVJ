@@ -23,11 +23,14 @@ fail() {
     printf '%s\n%s\n' "$version" "$1" > "$updates/result.txt"
     rm -f "$updates/pending.json" "$updates/started-$version"
 }
-# KVJ processes started from this very bundle (compared as text: the path is
-# no pattern).
+# Processes started from this very bundle (compared as text: the path is no
+# pattern), by the executable its Info.plist names (KVJ before, SyncVJ Player
+# since the rename).
 pids() {
-    for p in $(pgrep -x KVJ); do
-        [ "$(ps -o comm= -p "$p")" = "$app/Contents/MacOS/KVJ" ] && echo "$p"
+    exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2> /dev/null)
+    [ -n "$exe" ] || return 0
+    for p in $(pgrep -x "$exe"); do
+        [ "$(ps -o comm= -p "$p")" = "$app/Contents/MacOS/$exe" ] && echo "$p"
     done
 }
 running() {
@@ -48,7 +51,7 @@ log info "等待 v$from 退出，以安装 v$version（$app）"
 until=$(($(date +%s) + 120))
 while kill -0 "$pid" 2> /dev/null; do
     if [ "$(date +%s)" -ge "$until" ]; then
-        fail "KVJ 两分钟内没有退出，没有更新"
+        fail "SyncVJ Player 两分钟内没有退出，没有更新"
         exit 1
     fi
     sleep 0.2

@@ -107,8 +107,8 @@ QQuickWindow *shownWindow()
 {
     for (QWindow *window : QGuiApplication::topLevelWindows()) {
         auto *quick = qobject_cast<QQuickWindow *>(window);
-        if (quick && quick->isVisible() && quick->title().startsWith(QLatin1String("KVJ"))
-            && quick->title() != QStringLiteral("KVJ 投屏"))
+        if (quick && quick->isVisible() && quick->title().startsWith(QLatin1String("SyncVJ Player"))
+            && quick->title() != QStringLiteral("SyncVJ Player 投屏"))
             return quick;
     }
     return nullptr;
@@ -196,6 +196,32 @@ private:
     QObject *m_window;
 };
 
+// Every press and release of the pointer in the player's window, wherever it
+// lands (a layer's grab, a popup's key): the window's pointerPressed and
+// pointerReleased are given its place in the window, before what is under it
+// has the event.
+class PointerWatch : public QObject
+{
+public:
+    PointerWatch(QObject *window, QObject *parent) : QObject(parent), m_window(window) {}
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == m_window
+            && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease)) {
+            const QPointF at = static_cast<QMouseEvent *>(event)->scenePosition();
+            QMetaObject::invokeMethod(m_window,
+                                      event->type() == QEvent::MouseButtonPress ? "pointerPressed" : "pointerReleased",
+                                      Q_ARG(QVariant, QVariant(at)));
+        }
+        return false;
+    }
+
+private:
+    QObject *m_window;
+};
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -212,8 +238,10 @@ int main(int argc, char *argv[])
     raiseFileLimit();
     QGuiApplication app(argc, argv);
     QGuiApplication::setOrganizationName(QStringLiteral("kumo"));
+    // The data folder and the settings stay under the code name KVJ; the
+    // program is shown as SyncVJ Player.
     QGuiApplication::setApplicationName(QStringLiteral("KVJ"));
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("KVJ"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("SyncVJ Player"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     watchSessionEnd();
     keepQtLogs();
@@ -236,6 +264,8 @@ int main(int argc, char *argv[])
     app.installEventFilter(new QuietSpace(&app));
     if (!engine.rootObjects().isEmpty())
         app.installEventFilter(new NudgeRelease(engine.rootObjects().first(), &app));
+    if (!engine.rootObjects().isEmpty())
+        app.installEventFilter(new PointerWatch(engine.rootObjects().first(), &app));
     // Up and running a little while: an updater waiting for this version to
     // start (it otherwise puts the old one back) is told so.
     if (!engine.rootObjects().isEmpty()) {

@@ -26,12 +26,21 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// The app in a macOS package, and its executable inside it.
+#[cfg(target_os = "macos")]
+const APP: &str = "SyncVJ Player.app";
+#[cfg(target_os = "macos")]
+const APP_EXE: &str = "Contents/MacOS/SyncVJ Player";
+/// The program in a Windows package (its top level is the install folder's).
+#[cfg(windows)]
+const EXE: &str = r"bin\SyncVJ Player.exe";
+
 /// This platform's package in a release, if KVJ updates itself here.
 pub fn asset_name() -> Option<&'static str> {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        Some("KVJ-macos-arm64.dmg")
+        Some("SyncVJ-Player-macos-arm64.dmg")
     } else if cfg!(all(windows, target_arch = "x86_64")) {
-        Some("KVJ-windows-x64.zip")
+        Some("SyncVJ-Player-windows-x64.zip")
     } else {
         None
     }
@@ -137,11 +146,11 @@ pub struct Installed {
     pub exe: PathBuf,
 }
 pub fn installed() -> Result<Installed> {
-    let exe = std::env::current_exe().context("找不到 KVJ 的位置")?;
+    let exe = std::env::current_exe().context("找不到 SyncVJ Player 的位置")?;
     let exe = exe.canonicalize().unwrap_or(exe);
     #[cfg(target_os = "macos")]
     {
-        let root = exe.ancestors().nth(3).context("找不到 KVJ.app")?.to_path_buf();
+        let root = exe.ancestors().nth(3).context("找不到 SyncVJ Player.app")?.to_path_buf();
         let text = root.to_string_lossy();
         if root.extension().and_then(|e| e.to_str()) != Some("app")
             || !root.join("Contents/Frameworks/QtCore.framework").exists()
@@ -149,12 +158,12 @@ pub fn installed() -> Result<Installed> {
             bail!("这是开发版，不能在应用内更新");
         }
         if text.contains("/AppTranslocation/") || text.starts_with("/Volumes/") {
-            bail!("KVJ 正从下载的磁盘映像或下载位置直接运行：先把它拖进「应用程序」再更新");
+            bail!("SyncVJ Player 正从下载的磁盘映像或下载位置直接运行：先把它拖进「应用程序」再更新");
         }
-        let parent = root.parent().context("找不到 KVJ.app 所在的文件夹")?;
+        let parent = root.parent().context("找不到 SyncVJ Player.app 所在的文件夹")?;
         writable(parent)?;
         // Nothing is written inside the signed bundle, not even a probe.
-        let path = std::ffi::CString::new(text.as_bytes()).context("KVJ.app 的路径无效")?;
+        let path = std::ffi::CString::new(text.as_bytes()).context("SyncVJ Player.app 的路径无效")?;
         if unsafe { libc::access(path.as_ptr(), libc::W_OK) } != 0 {
             bail!("没有权限改动 {}", root.display());
         }
@@ -162,11 +171,11 @@ pub fn installed() -> Result<Installed> {
     }
     #[cfg(windows)]
     {
-        let bin = exe.parent().context("找不到 KVJ 的文件夹")?;
+        let bin = exe.parent().context("找不到 SyncVJ Player 的文件夹")?;
         if !bin.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) || !bin.join("Qt6Core.dll").exists() {
             bail!("这是开发版，不能在应用内更新");
         }
-        let root = bin.parent().context("找不到 KVJ 的安装文件夹")?.to_path_buf();
+        let root = bin.parent().context("找不到 SyncVJ Player 的安装文件夹")?.to_path_buf();
         writable(&root)?;
         writable(bin)?;
         Ok(Installed { root, exe })
@@ -185,7 +194,7 @@ fn writable(dir: &Path) -> Result<()> {
             let _ = fs::remove_file(&probe);
             Ok(())
         }
-        Err(_) => bail!("没有权限写入 KVJ 的安装位置（{}）", dir.display()),
+        Err(_) => bail!("没有权限写入 SyncVJ Player 的安装位置（{}）", dir.display()),
     }
 }
 
@@ -415,9 +424,9 @@ fn unpack(dir: &Path, version: &str, package: &Path) -> Result<PathBuf> {
         "挂载安装包",
     )?;
     let copied = (|| {
-        let app = mount.join("KVJ.app");
-        anyhow::ensure!(app.join("Contents/MacOS/KVJ").exists(), "安装包里没有 KVJ.app");
-        run("/usr/bin/ditto", &[app.as_os_str(), stage.join("KVJ.app").as_os_str()], "复制新版")?;
+        let app = mount.join(APP);
+        anyhow::ensure!(app.join(APP_EXE).exists(), "安装包里没有 {APP}");
+        run("/usr/bin/ditto", &[app.as_os_str(), stage.join(APP).as_os_str()], "复制新版")?;
         Ok(())
     })();
     if run("/usr/bin/hdiutil", &["detach".as_ref(), mount.as_os_str()], "卸载安装包").is_err() {
@@ -425,7 +434,7 @@ fn unpack(dir: &Path, version: &str, package: &Path) -> Result<PathBuf> {
     }
     let _ = fs::remove_dir(&mount);
     copied?;
-    let app = stage.join("KVJ.app");
+    let app = stage.join(APP);
     // Nothing KVJ writes is quarantined, but a copy that is would be stopped
     // by Gatekeeper on its first start, with no one there to allow it.
     let _ = run("/usr/bin/xattr", &["-dr".as_ref(), "com.apple.quarantine".as_ref(), app.as_os_str()], "清除隔离属性");
@@ -465,13 +474,13 @@ fn unpack(dir: &Path, version: &str, package: &Path) -> Result<PathBuf> {
     // The package's top level is what the install folder holds (`bin`, …); one
     // wrapped in a single folder is taken from inside it.
     let mut root = stage.clone();
-    if !root.join(r"bin\KVJ.exe").exists() {
+    if !root.join(EXE).exists() {
         let only: Vec<PathBuf> = fs::read_dir(&stage)?.flatten().map(|e| e.path()).collect();
         if let [single] = only.as_slice() {
             root = single.clone();
         }
     }
-    anyhow::ensure!(root.join(r"bin\KVJ.exe").exists(), "安装包里没有 bin\\KVJ.exe");
+    anyhow::ensure!(root.join(EXE).exists(), "安装包里没有 {EXE}");
     Ok(root)
 }
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -553,7 +562,7 @@ fn script(dir: &Path, installed: &Installed, staged: &Path, data_dir: &Path, ver
     let script = dir.join("kvj-update.ps1");
     // Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page.
     fs::write(&script, format!("\u{feff}{}", include_str!("kvj-update.ps1"))).context("无法写入更新脚本")?;
-    let exe = installed.exe.strip_prefix(&installed.root).unwrap_or(Path::new(r"bin\KVJ.exe"));
+    let exe = installed.exe.strip_prefix(&installed.root).unwrap_or(Path::new(EXE));
     let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
     let mut command = std::process::Command::new(system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
     command
@@ -636,18 +645,18 @@ mod tests {
     #[ignore]
     fn unpacks_a_release_disk_image() {
         let dir = std::env::temp_dir().join(format!("kvj-unpack-{}", crate::document::id()));
-        let app = dir.join("src/KVJ.app/Contents");
+        let app = dir.join("src").join(APP).join("Contents");
         fs::create_dir_all(app.join("MacOS")).unwrap();
-        fs::copy("/bin/echo", app.join("MacOS/KVJ")).unwrap();
+        fs::copy("/bin/echo", app.join("MacOS/SyncVJ Player")).unwrap();
         let plist = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
-             <key>CFBundleExecutable</key><string>KVJ</string>\
+             <key>CFBundleExecutable</key><string>SyncVJ Player</string>\
              <key>CFBundleIdentifier</key><string>com.kumo.kvj.test</string>\
              <key>CFBundleShortVersionString</key><string>{}</string></dict></plist>\n",
             crate::report::VERSION
         );
         fs::write(app.join("Info.plist"), plist).unwrap();
-        let bundle = dir.join("src/KVJ.app");
+        let bundle = dir.join("src").join(APP);
         run("/usr/bin/codesign", &["--force".as_ref(), "--sign".as_ref(), "-".as_ref(), bundle.as_os_str()], "签名").unwrap();
         let dmg = dir.join("pkg.dmg");
         run(
@@ -658,7 +667,7 @@ mod tests {
         )
         .unwrap();
         let unpacked = unpack(&dir, crate::report::VERSION, &dmg).unwrap();
-        assert!(unpacked.join("Contents/MacOS/KVJ").exists());
+        assert!(unpacked.join(APP_EXE).exists());
         assert!(!dir.join(format!("mount-{}", crate::report::VERSION)).exists());
         let wrong = unpack(&dir, "9.9.9", &dmg).unwrap_err();
         assert!(format!("{wrong:#}").contains("不是 v9.9.9"), "{wrong:#}");

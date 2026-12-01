@@ -3,12 +3,13 @@
 # network plugins, image formats and fat (x86_64 + arm64) binaries. KVJ uses the
 # Basic style only and ships per architecture. Unused files cost disk, not RAM,
 # but there is no reason to carry them.
-#   trim-macos.sh <KVJ.app> [arch]
+#   trim-macos.sh <SyncVJ Player.app> [arch]
 set -euo pipefail
 APP="$1"
 ARCH="${2:-$(uname -m)}"
 C="$APP/Contents"
-test -x "$C/MacOS/KVJ"
+EXE="$C/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$C/Info.plist")"
+test -x "$EXE"
 
 # 1. Styles other than Basic, and plugins KVJ never loads.
 for style in FluentWinUI3 Fusion Imagine Material Universal iOS macOS; do
@@ -35,7 +36,7 @@ done
 # Bundled frameworks are referenced as @rpath/… or @executable_path/../Frameworks/…
 deps() { otool -L "$1" | tail -n +2 | grep -v -E '^[[:space:]]*/(System|usr)/' | sed -n 's|.*/\([A-Za-z0-9]*\)\.framework/.*|\1|p'; }
 needed=" "
-queue=("$C/MacOS/KVJ")
+queue=("$EXE")
 while IFS= read -r plugin; do queue+=("$plugin"); done < <(find "$C/PlugIns" -name '*.dylib' -type f)
 while [ ${#queue[@]} -gt 0 ]; do
     file="${queue[0]}"; queue=("${queue[@]:1}")

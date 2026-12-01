@@ -242,9 +242,9 @@ if(APPLE)
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation" "-framework AppKit"
         "-framework CoreMIDI")
     set_target_properties(KVJ PROPERTIES
-        OUTPUT_NAME KVJ
+        OUTPUT_NAME "SyncVJ Player"
         MACOSX_BUNDLE_GUI_IDENTIFIER com.kumo.kvj
-        MACOSX_BUNDLE_BUNDLE_NAME KVJ
+        MACOSX_BUNDLE_BUNDLE_NAME "SyncVJ Player"
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
         MACOSX_BUNDLE_ICON_FILE KVJ.icns
@@ -253,6 +253,8 @@ elseif(WIN32)
     # KVJ.rc carries the app icon as IDI_ICON1: Explorer shows it, and Qt uses it for windows.
     target_sources(KVJ PRIVATE src/platform/win/MfDecoder.cpp src/platform/win/MfSound.cpp src/platform/win/TitleBar.cpp src/platform/win/Awake.cpp src/platform/win/Ending.cpp src/platform/win/MidiPort.cpp resources/KVJ.rc)
     target_compile_definitions(KVJ PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    # The program is SyncVJ Player (KVJ is the code name and the target's).
+    set_target_properties(KVJ PROPERTIES OUTPUT_NAME "SyncVJ Player")
     target_link_libraries(KVJ PRIVATE mfplat mfreadwrite mfuuid d3d11 dxgi ole32 propsys winmm)
 endif()
 
@@ -318,5 +320,5 @@ qt_generate_deploy_qml_app_script(
 install(SCRIPT ${deploy_script})
 if(APPLE)
     # Drop what Qt's deployment adds but KVJ never loads, keep one architecture.
-    install(CODE "execute_process(COMMAND \"${CMAKE_CURRENT_SOURCE_DIR}/packaging/trim-macos.sh\" \"\${CMAKE_INSTALL_PREFIX}/KVJ.app\" COMMAND_ERROR_IS_FATAL ANY)")
+    install(CODE "execute_process(COMMAND \"${CMAKE_CURRENT_SOURCE_DIR}/packaging/trim-macos.sh\" \"\${CMAKE_INSTALL_PREFIX}/SyncVJ Player.app\" COMMAND_ERROR_IS_FATAL ANY)")
 endif()

@@ -53,7 +53,7 @@ cmake --build build --target kvj-player-check kvj-sound-check
 设置 `KVJ_SNAPSHOT` 时，KVJ 启动后约 2.5 秒把窗口存成图片并退出。用 `KVJ_DATA_DIR` 指向一个空目录，媒体库和缓存就不会写进自己的数据：
 
 ```sh
-QT_QPA_PLATFORM=offscreen KVJ_DATA_DIR=/tmp/kvj-data KVJ_SNAPSHOT=/tmp/kvj.png build/KVJ.app/Contents/MacOS/KVJ
+QT_QPA_PLATFORM=offscreen KVJ_DATA_DIR=/tmp/kvj-data KVJ_SNAPSHOT=/tmp/kvj.png "build/SyncVJ Player.app/Contents/MacOS/SyncVJ Player"
 ```
 
 界面上的偏好设置（声音开关、输出、淡入淡出等）不受 `KVJ_DATA_DIR` 影响，用的还是本机的设置，所以测试时不要去改它们。`offscreen` 用软件渲染，画不出效果。

@@ -88,7 +88,7 @@ Log 'info' "等待 v$From 退出，以安装 v$Version（$Root）"
 $deadline = (Get-Date).AddMinutes(2)
 while (Get-Process -Id $KvjPid -ErrorAction SilentlyContinue) {
     if ((Get-Date) -gt $deadline) {
-        Fail 'KVJ 两分钟内没有退出，没有更新'
+        Fail 'SyncVJ Player 两分钟内没有退出，没有更新'
         exit 1
     }
     Start-Sleep -Milliseconds 200

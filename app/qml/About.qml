@@ -100,7 +100,7 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             Text {
-                text: "KVJ"
+                text: "SyncVJ Player"
                 font.pixelSize: Theme.sizeLg
                 font.weight: Font.Bold
                 color: Theme.text

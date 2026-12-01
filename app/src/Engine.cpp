@@ -102,7 +102,7 @@ Engine::Engine(QObject *parent)
         emit analysedChanged();
     });
     if (!alone)
-        setError(QStringLiteral("另一个 KVJ 正在使用同一份 Set 数据：请只开一个，两个会互相覆盖改动"));
+        setError(QStringLiteral("另一个 SyncVJ Player 正在使用同一份 Set 数据：请只开一个，两个会互相覆盖改动"));
 }
 
 void Engine::writeLog(const QStringList &lines)

@@ -17,10 +17,11 @@ import KVJ
 // (⌘V: files copied, or a picture itself) in its middle; nothing is kept of
 // them but what is on it. A sticker's key lays its picture as a layer; the effects, the words (文字, beside + 相机) and the
 // reactions on the air show on it as they do for the audience. On the
-// line of keys under the picture: the lock (实时 or 确认后上屏), 撤回 and the check
-// (上屏), on the line of keys under it. In 实时 every change here is on the air at once; locked, the audience
-// keeps what was last put out until the check (Switcher.apply, also Space), and
-// each layer or sticker not on the air as it is here flashes a red edge: this
+// line of keys under the picture: the lock (实时 or 确认后上屏). In 实时 every
+// change here is on the air at once; locked, the audience keeps what was last
+// put out until ✓ (Switcher.apply, also Space): 还原 and ✓ come at the right
+// of the pointer where a change is let go (airBar), and each layer or sticker
+// not on the air as it is here flashes a red edge: this
 // board is the one picture of the window, there is no output monitor. The picture's
 // sound, the output, + 相机 and 文字 are on the timeline's top line; the
 // dissolve is the one 渐变 at its right (Switcher.fadeMs, set by the host).
@@ -157,7 +158,10 @@ ColumnLayout {
     // Every source on the canvas: one newly there goes on the stack at the right.
     readonly property var sourceIds: (sources || []).map(s => s.id)
     onSourceIdsChanged: Qt.callLater(stackSources)
-    Component.onCompleted: Qt.callLater(stackSources)
+    Component.onCompleted: {
+        Qt.callLater(stackSources)
+        asideLater.restart()
+    }
     // Once a run, those already waiting are parked anew (see Switcher.restack)
     // and cameras removed before are taken off.
     property bool restacked: false
@@ -753,54 +757,22 @@ ColumnLayout {
                     }
                 }
             }
-            // —— 实时 or 确认后上屏, 撤回 and 上屏 ——
+            // —— 实时 or 确认后上屏 ——
             // On the line of keys under the picture (the timeline's top line),
-            // before the sound.
+            // before the sound. 还原 and ✓ are not here: they come where a
+            // change is let go (airBar).
             Row {
                 id: airKeys
                 spacing: 4
                 // 实时 or 确认上屏, one key: locked, the audience keeps what was
-                // last put on the air until the check key (or Space); open, every
-                // change is on the air at once.
+                // last put on the air until ✓ (or Space); open, every change is
+                // on the air at once.
                 IconButton {
                     iconName: Switcher.follow ? "lock-open" : "lock"
                     active: !Switcher.follow
                     tip: Switcher.follow ? "实时：画板上的每一下改动，观众立刻看到（点一下改为确认后上屏）"
-                                         : "确认后上屏：观众一直看上一次上屏的画面，改好后按 ✓ 才换（点一下改为实时）"
+                                         : "确认后上屏：观众一直看上一次上屏的画面，改动松手处的 ✓（或空格）才换（点一下改为实时）"
                     onClicked: Switcher.follow = !Switcher.follow
-                }
-                IconButton {
-                    iconName: "undo-2"
-                    tip: "撤回：画板回到观众正在看的样子（" + (Qt.platform.os === "osx" ? "⌘Z" : "Ctrl+Z") + "）"
-                    // Kept in 实时 too (there is nothing to take back), so the row stays put.
-                    enabled: !Switcher.follow && Switcher.pending
-                    onClicked: Switcher.revert()
-                }
-                // 上屏, a check: the board's picture and stickers to the audience.
-                // Changes waiting light a dot on it, so nothing beside it moves.
-                TextButton {
-                    primary: true
-                    iconName: "check"
-                    display: AbstractButton.IconOnly
-                    icon.width: 16
-                    icon.height: 16
-                    implicitWidth: Theme.control + 4
-                    leftPadding: 0
-                    rightPadding: 0
-                    // Kept in 实时 too (every change is on the air already), so the keys stay put.
-                    enabled: !Switcher.follow && Switcher.pending
-                    onClicked: Switcher.apply()
-                    Rectangle {
-                        visible: !Switcher.follow && Switcher.pending
-                        x: parent.width - 6
-                        y: -2
-                        width: 8
-                        height: 8
-                        radius: 4
-                        color: Theme.warn
-                        border.width: 1.5
-                        border.color: Theme.bg
-                    }
                 }
             }
             Item { implicitWidth: 4 }
@@ -1877,6 +1849,146 @@ ColumnLayout {
                 }
             }
             }
+        }
+
+        // —— 还原 and ✓, where a change was let go ——
+        // Locked (确认后上屏), a change made with the pointer (a layer or
+        // sticker moved or sized, a key on the layer's tools, a menu's
+        // choice) puts these two keys at the pointer's right the moment it is
+        // let go: 还原, red, takes the board back to what the audience sees
+        // (⌘Z), ✓ puts it on the air (Space). They stay where they were put
+        // until the next change is let go, and go once nothing waits. A
+        // change made without the pointer (a key, a drop) puts them by where
+        // the pointer last was over the board, or at the picture's lower right.
+        Item {
+            id: airBar
+            z: 10
+            // Where they were put, in the board's coordinates: the point let
+            // go, the keys at its right (at its left near the board's edge).
+            property real ax: 0
+            property real ay: 0
+            property bool shown: false
+            readonly property real gapX: 14
+            function putAt(px, py) {
+                ax = px
+                ay = py
+                shown = true
+            }
+            function putAside() {
+                if (boardHover.hovered)
+                    putAt(boardHover.point.position.x, boardHover.point.position.y)
+                else
+                    putAt(screen.fitX + screen.fitWidth - width - 2 * gapX, screen.fitY + screen.fitHeight - height)
+            }
+            readonly property bool live: shown && Switcher.pending && !Switcher.follow
+            visible: opacity > 0
+            opacity: live ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 80 } }
+            width: airBarKeys.implicitWidth + 8
+            height: airBarKeys.implicitHeight + 8
+            x: {
+                const right = ax + gapX
+                const at = right + width <= box.width - 4 ? right : ax - gapX - width
+                return Math.max(4, Math.min(box.width - width - 4, at))
+            }
+            y: Math.max(4, Math.min(box.height - height - 4, ay - height / 2))
+            Rectangle {
+                x: -2
+                y: 0
+                width: parent.width + 4
+                height: parent.height + 4
+                radius: Theme.radiusLg + 2
+                color: Qt.rgba(0, 0, 0, Theme.shadow.a / 3)
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radiusLg
+                color: Theme.raised
+                border.width: 1
+                border.color: Theme.line
+            }
+            // Presses stay on it.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                onWheel: wheel => wheel.accepted = true
+            }
+            Row {
+                id: airBarKeys
+                anchors.centerIn: parent
+                spacing: 4
+                IconButton {
+                    iconName: "undo-2"
+                    icon.color: Theme.danger
+                    tip: "还原：画板回到观众正在看的样子（" + (Qt.platform.os === "osx" ? "⌘Z" : "Ctrl+Z") + "）"
+                    enabled: airBar.live
+                    onClicked: Switcher.revert()
+                }
+                TextButton {
+                    primary: true
+                    iconName: "check"
+                    display: AbstractButton.IconOnly
+                    icon.width: 16
+                    icon.height: 16
+                    implicitWidth: Theme.control + 4
+                    leftPadding: 0
+                    rightPadding: 0
+                    enabled: airBar.live
+                    onClicked: Switcher.apply()
+                }
+            }
+        }
+        // Where the pointer is over the board, for keys put by a change made
+        // without it.
+        HoverHandler {
+            id: boardHover
+        }
+    }
+
+    // The window's pointer pressed and let go anywhere in it (main.cpp, by
+    // way of Main.qml): what the board was at the press, and whether a
+    // change was let go.
+    property string pressedBoard: ""
+    property bool pointerDown: false
+    property point releasedAt: Qt.point(0, 0)
+    function boardNow() {
+        return JSON.stringify(Switcher.preview) + JSON.stringify(Live.rows(Live.staged))
+    }
+    function pointerPressed(p) {
+        pointerDown = true
+        pressedBoard = boardNow()
+    }
+    function pointerReleased(p) {
+        pointerDown = false
+        releasedAt = box.mapFromItem(null, p.x, p.y)
+        letGo.restart()
+    }
+    // A moment after the release: what it does to the board is done by then.
+    Timer {
+        id: letGo
+        interval: 40
+        onTriggered: {
+            if (!Switcher.follow && Switcher.pending && composer.boardNow() !== composer.pressedBoard)
+                airBar.putAt(composer.releasedAt.x, composer.releasedAt.y)
+        }
+    }
+    // Changes waiting with no keys put for them (made without the pointer,
+    // or there at start): put aside, unless a release puts them first.
+    Timer {
+        id: asideLater
+        interval: 150
+        onTriggered: {
+            if (!Switcher.follow && Switcher.pending && !airBar.shown && !composer.pointerDown)
+                airBar.putAside()
+        }
+    }
+    Connections {
+        target: Switcher
+        function onPendingChanged() {
+            if (!Switcher.pending)
+                airBar.shown = false
+            else
+                asideLater.restart()
         }
     }
 

@@ -75,11 +75,11 @@ private:
 
     void run()
     {
-        if (MIDIClientCreate(CFSTR("KVJ"), &MacMidiPort::notified, this, &m_client) != noErr)
+        if (MIDIClientCreate(CFSTR("SyncVJ Player"), &MacMidiPort::notified, this, &m_client) != noErr)
             return;
         MidiTable *table = m_table;
         const OSStatus made = MIDIInputPortCreateWithProtocol(
-            m_client, CFSTR("KVJ in"), kMIDIProtocol_1_0, &m_port, ^(const MIDIEventList *list, void *) {
+            m_client, CFSTR("SyncVJ Player in"), kMIDIProtocol_1_0, &m_port, ^(const MIDIEventList *list, void *) {
                 const MIDIEventPacket *packet = &list->packet[0];
                 for (UInt32 p = 0; p < list->numPackets; ++p) {
                     for (UInt32 w = 0; w < packet->wordCount;) {

@@ -28,7 +28,7 @@ ApplicationWindow {
     minimumWidth: Math.ceil(timeline.leastWidth)
     minimumHeight: Math.round(minimumWidth / Math.max(0.2, desk.aspect) + footH)
     visible: true
-    title: "KVJ"
+    title: "SyncVJ Player"
     color: Theme.bg
     font.pixelSize: Theme.size
     palette.window: Theme.bg
@@ -343,6 +343,15 @@ ApplicationWindow {
     }
     // A nudge key let go (main.cpp sees the release; 0 when the app loses the
     // keyboard, which would never hear it).
+    // The pointer pressed and let go anywhere in this window (main.cpp's
+    // PointerWatch, before what is under it has the event): the board puts
+    // its 还原 / ✓ where a change to it is let go.
+    function pointerPressed(p) {
+        mixer.pointerPressed(p)
+    }
+    function pointerReleased(p) {
+        mixer.pointerReleased(p)
+    }
     function letGo(direction) {
         transport.letGo(direction)
     }
@@ -1565,10 +1574,10 @@ ApplicationWindow {
     }
     MessageDialog {
         id: quitDialog
-        title: "退出 KVJ？"
+        title: "退出 SyncVJ Player？"
         text: projection.visible ? "投屏正在进行，退出会收起投屏画面" + (app.running ? "并停止跟随。" : "。")
             : app.running ? "跟随正在进行，退出会停止它。"
-            : "确定要退出 KVJ 吗？"
+            : "确定要退出 SyncVJ Player 吗？"
         buttons: MessageDialog.Ok | MessageDialog.Cancel
         onAccepted: {
             app.quitting = true
