@@ -441,8 +441,15 @@ ColumnLayout {
         enabled: !Switcher.follow && Switcher.pending && !composer.typing
         onActivated: Switcher.revert()
     }
-    // Space is the player's (Timeline: play, or pause pressed twice); the
-    // board goes on the air by its ✓.
+    // Tab puts the board on the air (✓), with changes waiting, never while
+    // words are typed: the left hand's, the right one on the mouse. Space is
+    // the player's (Timeline: play, or pause pressed twice).
+    Shortcut {
+        sequence: "Tab"
+        context: Qt.ApplicationShortcut
+        enabled: !Switcher.follow && Switcher.pending && !composer.typing
+        onActivated: Switcher.apply()
+    }
 
     // —— The canvas ——
     Rectangle {
@@ -765,7 +772,7 @@ ColumnLayout {
                     iconName: Switcher.follow ? "lock-open" : "lock"
                     active: !Switcher.follow
                     tip: Switcher.follow ? "实时：画板上的每一下改动，观众立刻看到（点一下改为确认后上屏）"
-                                         : "确认后上屏：观众一直看上一次上屏的画面，改动松手处的 ✓ 才换（点一下改为实时）"
+                                         : "确认后上屏：观众一直看上一次上屏的画面，改动松手处的 ✓（Tab）才换（点一下改为实时）"
                     onClicked: Switcher.follow = !Switcher.follow
                 }
             }
@@ -1850,7 +1857,7 @@ ColumnLayout {
         // sticker moved or sized, a key on the layer's tools, a menu's
         // choice) puts these two keys at the pointer's right the moment it is
         // let go: 还原, red, takes the board back to what the audience sees
-        // (⌘Z), ✓ puts it on the air. They stay where they were put
+        // (⌘Z), ✓ puts it on the air (Tab). They stay where they were put
         // until the next change is let go, and go once nothing waits. A
         // change made without the pointer (a key, a drop) puts them by where
         // the pointer last was over the board, or at the picture's lower right.
