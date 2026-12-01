@@ -992,66 +992,58 @@ Item {
                 radius: 3
                 color: row.canSeek ? Theme.text : Theme.muted
             }
-            // The cursor's head, a flag with ▶ on the ruler, its point on the
-            // cursor's line in the lane below: a click on it plays from the
-            // cursor (as Enter, or the cursor's preview), a drag moves the
-            // cursor. Grey while following holds the player (no jump then).
+            // The cursor's head: its line goes on up through the ruler as a
+            // pole, a small arrow-tag flag hung at its right. A click on the
+            // flag plays from the cursor (as Enter, or the cursor's preview), a
+            // drag moves the cursor. Grey while following holds the player.
             Item {
                 id: markHead
                 z: 2
                 visible: row.markT >= row.viewLeft && row.markT <= row.viewLeft + row.span
                 readonly property bool hot: headArea.containsMouse && row.canJump && !headArea.dragged
-                width: 20
-                height: ruler.height - 1
-                x: Math.round((row.markT - row.viewLeft) * row.pps - width / 2)
-                y: 1
-                readonly property color fill: hot ? Theme.ok : row.active && row.canJump ? Theme.text : Theme.muted
+                readonly property color fill: hot ? Theme.ok : row.active && row.canJump ? "white" : Theme.muted
+                // Its left edge where the lane's cursor (3 wide) has its own.
+                x: (row.markT - row.viewLeft) * row.pps - 1.5
+                width: 3 + flag.width
+                height: ruler.height
+                // The pole, as the cursor's line below.
                 Rectangle {
-                    width: parent.width
-                    height: parent.height - 4
-                    radius: 3
-                    color: markHead.fill
-                    scale: headArea.pressed && !headArea.dragged && row.canJump ? 0.92 : 1
-                    Behavior on color { ColorAnimation { duration: 90 } }
-                    // ▶
-                    Shape {
-                        anchors.centerIn: parent
-                        anchors.horizontalCenterOffset: 1
-                        width: 6
-                        height: 7
-                        preferredRendererType: Shape.CurveRenderer
-                        ShapePath {
-                            strokeWidth: -1
-                            fillColor: Theme.bg
-                            startX: 0; startY: 0
-                            PathLine { x: 6; y: 3.5 }
-                            PathLine { x: 0; y: 7 }
-                            PathLine { x: 0; y: 0 }
-                        }
+                    width: 3
+                    height: parent.height
+                    color: "#99000000"
+                    Rectangle {
+                        x: 1
+                        width: 1
+                        height: parent.height
+                        color: markHead.fill
                     }
                 }
-                // Its point, down to the line.
+                // The flag: an arrow tag pointing on.
                 Shape {
-                    x: parent.width / 2 - 4
-                    y: parent.height - 4
-                    width: 8
-                    height: 4
+                    id: flag
+                    x: 2
+                    y: 1
+                    width: markHead.hot ? 19 : 16
+                    height: 10
                     preferredRendererType: Shape.CurveRenderer
+                    Behavior on width { NumberAnimation { duration: 90 } }
                     ShapePath {
                         strokeWidth: -1
                         fillColor: markHead.fill
                         startX: 0; startY: 0
-                        PathLine { x: 8; y: 0 }
-                        PathLine { x: 4; y: 4 }
+                        PathLine { x: flag.width - 5; y: 0 }
+                        PathLine { x: flag.width; y: flag.height / 2 }
+                        PathLine { x: flag.width - 5; y: flag.height }
+                        PathLine { x: 0; y: flag.height }
                         PathLine { x: 0; y: 0 }
                     }
                 }
                 MouseArea {
                     id: headArea
-                    // A little more than the flag, easy to hit.
+                    // The pole and the flag, a little more: easy to hit.
                     anchors.fill: parent
-                    anchors.leftMargin: -4
-                    anchors.rightMargin: -4
+                    anchors.leftMargin: -3
+                    anchors.rightMargin: -6
                     hoverEnabled: true
                     preventStealing: true
                     cursorShape: Qt.PointingHandCursor
