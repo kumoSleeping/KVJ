@@ -128,6 +128,11 @@ Item {
     readonly property var markClip: clips.find(c => c.entry.id === markId) || null
     readonly property real markT: markClip ? markClip.start + Math.min(markAt, markClip.length) : -1
     readonly property bool canJump: canSeek && !!markClip
+    // The cursor's head pressed once: red, the next press on it jumps. Any
+    // move of the cursor, or a jump, lets it go.
+    property bool jumpArmed: false
+    onMarkTChanged: jumpArmed = false
+    onCanJumpChanged: if (!canJump) jumpArmed = false
     // The cursor was placed by hand and not jumped to yet: a jump waiting,
     // which the cursor's preview shows.
     property bool cursorArmed: false
@@ -992,83 +997,24 @@ Item {
                 radius: 3
                 color: row.canSeek ? Theme.text : Theme.muted
             }
-            // The cursor's head: its line goes on up through the ruler as a
-            // pole, a small arrow-tag flag hung at its right. A click on the
-            // flag plays from the cursor (as Enter, or the cursor's preview), a
-            // drag moves the cursor. Grey while following holds the player.
-            Item {
-                id: markHead
-                z: 2
+            // The cursor's head: a small triangle down, its point on the
+            // cursor's line in the lane below. Pressed once it turns red (a
+            // jump armed), pressed again it plays from the cursor (as Enter);
+            // a double-click on it does both.
+            Shape {
                 visible: row.markT >= row.viewLeft && row.markT <= row.viewLeft + row.span
-                readonly property bool hot: headArea.containsMouse && row.canJump && !headArea.dragged
-                readonly property color fill: hot ? Theme.ok : row.active && row.canJump ? "white" : Theme.muted
-                // Its left edge where the lane's cursor (3 wide) has its own.
-                x: (row.markT - row.viewLeft) * row.pps - 1.5
-                width: 3 + flag.width
-                height: ruler.height
-                // The pole, as the cursor's line below.
-                Rectangle {
-                    width: 3
-                    height: parent.height
-                    color: "#99000000"
-                    Rectangle {
-                        x: 1
-                        width: 1
-                        height: parent.height
-                        color: markHead.fill
-                    }
-                }
-                // The flag: an arrow tag pointing on.
-                Shape {
-                    id: flag
-                    x: 2
-                    y: 1
-                    width: markHead.hot ? 19 : 16
-                    height: 10
-                    preferredRendererType: Shape.CurveRenderer
-                    Behavior on width { NumberAnimation { duration: 90 } }
-                    ShapePath {
-                        strokeWidth: -1
-                        fillColor: markHead.fill
-                        startX: 0; startY: 0
-                        PathLine { x: flag.width - 5; y: 0 }
-                        PathLine { x: flag.width; y: flag.height / 2 }
-                        PathLine { x: flag.width - 5; y: flag.height }
-                        PathLine { x: 0; y: flag.height }
-                        PathLine { x: 0; y: 0 }
-                    }
-                }
-                MouseArea {
-                    id: headArea
-                    // The pole and the flag, a little more: easy to hit.
-                    anchors.fill: parent
-                    anchors.leftMargin: -3
-                    anchors.rightMargin: -6
-                    hoverEnabled: true
-                    preventStealing: true
-                    cursorShape: Qt.PointingHandCursor
-                    property real pressX: 0
-                    property bool dragged: false
-                    onPressed: mouse => {
-                        pressX = mapToItem(ruler, mouse.x, 0).x
-                        dragged = false
-                    }
-                    onPositionChanged: mouse => {
-                        if (!pressed)
-                            return
-                        const x = mapToItem(ruler, mouse.x, 0).x
-                        if (!dragged && Math.abs(x - pressX) < 3)
-                            return
-                        dragged = true
-                        row.setMark(x)
-                    }
-                    onReleased: {
-                        if (!dragged && row.canJump)
-                            row.view.jumpRow(row)
-                        dragged = false
-                    }
-                    onCanceled: dragged = false
-                    onWheel: wheel => row.scroll(wheel, mapToItem(ruler, wheel.x, 0).x)
+                x: (row.markT - row.viewLeft) * row.pps - 5
+                y: ruler.height - 7
+                width: 10
+                height: 7
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: row.jumpArmed ? Theme.danger : row.active ? Theme.text : Theme.muted
+                    startX: 0; startY: 0
+                    PathLine { x: 10; y: 0 }
+                    PathLine { x: 5; y: 7 }
+                    PathLine { x: 0; y: 0 }
                 }
             }
             MouseArea {
@@ -1077,12 +1023,35 @@ Item {
                 hoverEnabled: true
                 preventStealing: true
                 cursorShape: row.clips.length ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onPressed: mouse => row.setMark(mouse.x)
-                onPositionChanged: mouse => {
-                    if (pressed)
-                        row.setMark(mouse.x)
+                // A press on the cursor's head (a little either side of it)
+                // arms the jump, or jumps when armed; anywhere else it places
+                // the cursor, and a drag moves it.
+                property bool onHead: false
+                function atHead(x) {
+                    const hx = (row.markT - row.viewLeft) * row.pps
+                    return !!row.markClip && row.canJump && Math.abs(x - hx) <= 8
                 }
-                onDoubleClicked: row.fit()
+                onPressed: mouse => {
+                    onHead = atHead(mouse.x)
+                    if (!onHead) {
+                        row.setMark(mouse.x)
+                    } else if (row.jumpArmed) {
+                        row.jumpArmed = false
+                        row.view.jumpRow(row)
+                    } else {
+                        row.jumpArmed = true
+                    }
+                }
+                onPositionChanged: mouse => {
+                    if (pressed && (!onHead || !atHead(mouse.x))) {
+                        onHead = false
+                        row.setMark(mouse.x)
+                    }
+                }
+                onDoubleClicked: {
+                    if (!onHead)
+                        row.fit()
+                }
                 onWheel: wheel => row.scroll(wheel, wheel.x)
             }
             PinchHandler {
