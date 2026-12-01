@@ -19,7 +19,7 @@ import KVJ
 // reactions on the air show on it as they do for the audience. On the
 // line of keys under the picture: the lock (实时 or 确认后上屏). In 实时 every
 // change here is on the air at once; locked, the audience keeps what was last
-// put out until ✓ (Switcher.apply, also Space): 还原 and ✓ come at the right
+// put out until ✓ (Switcher.apply): 还原 and ✓ come at the right
 // of the pointer where a change is let go (airBar), and each layer or sticker
 // not on the air as it is here flashes a red edge: this
 // board is the one picture of the window, there is no output monitor. The picture's
@@ -441,14 +441,8 @@ ColumnLayout {
         enabled: !Switcher.follow && Switcher.pending && !composer.typing
         onActivated: Switcher.revert()
     }
-    // Space puts the board on the air (投放), never while words are typed;
-    // Enter stays the timeline's.
-    Shortcut {
-        sequence: "Space"
-        context: Qt.ApplicationShortcut
-        enabled: !Switcher.follow && Switcher.pending && !composer.typing
-        onActivated: Switcher.apply()
-    }
+    // Space is the player's (Timeline: play, or pause pressed twice); the
+    // board goes on the air by its ✓.
 
     // —— The canvas ——
     Rectangle {
@@ -765,13 +759,13 @@ ColumnLayout {
                 id: airKeys
                 spacing: 4
                 // 实时 or 确认上屏, one key: locked, the audience keeps what was
-                // last put on the air until ✓ (or Space); open, every change is
+                // last put on the air until ✓; open, every change is
                 // on the air at once.
                 IconButton {
                     iconName: Switcher.follow ? "lock-open" : "lock"
                     active: !Switcher.follow
                     tip: Switcher.follow ? "实时：画板上的每一下改动，观众立刻看到（点一下改为确认后上屏）"
-                                         : "确认后上屏：观众一直看上一次上屏的画面，改动松手处的 ✓（或空格）才换（点一下改为实时）"
+                                         : "确认后上屏：观众一直看上一次上屏的画面，改动松手处的 ✓ 才换（点一下改为实时）"
                     onClicked: Switcher.follow = !Switcher.follow
                 }
             }
@@ -1856,7 +1850,7 @@ ColumnLayout {
         // sticker moved or sized, a key on the layer's tools, a menu's
         // choice) puts these two keys at the pointer's right the moment it is
         // let go: 还原, red, takes the board back to what the audience sees
-        // (⌘Z), ✓ puts it on the air (Space). They stay where they were put
+        // (⌘Z), ✓ puts it on the air. They stay where they were put
         // until the next change is let go, and go once nothing waits. A
         // change made without the pointer (a key, a drop) puts them by where
         // the pointer last was over the board, or at the picture's lower right.

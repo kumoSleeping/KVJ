@@ -132,7 +132,7 @@ ApplicationWindow {
     // change the speed by 1%; Enter plays from the timeline's cursor; − and =
     // zoom the timeline out and in, \ shows the whole Set, as in Premiere.
     // None while words are typed.
-    // Space is the board's 投放 (only in 投放 mode, with changes waiting).
+    // Space plays, or pauses when pressed twice (Timeline's play key).
     readonly property bool keysOn: true
     readonly property bool typing: !!activeFocusItem && typeof activeFocusItem.selectedText === "string"
     // They work from the projection window too (it takes the focus when it
@@ -1281,18 +1281,35 @@ ApplicationWindow {
                 height: 5
                 hoverEnabled: true
                 preventStealing: true
-                cursorShape: Qt.SizeVerCursor
+                // Not over a preview box standing on the track (光标, 听到):
+                // there the press is the box's, and the height stays.
+                property bool covered: false
+                function coveredAt(m) {
+                    const p = mapToItem(null, m.x, m.y)
+                    return timeline.coversAt(p.x, p.y)
+                }
+                cursorShape: covered ? Qt.ArrowCursor : Qt.SizeVerCursor
                 property real from: 0
                 property real base: 0
                 onPressed: m => {
+                    if (coveredAt(m)) {
+                        m.accepted = false
+                        return
+                    }
                     from = mapToGlobal(m.x, m.y).y
                     base = app.footH
                 }
                 onPositionChanged: m => {
                     if (pressed)
                         app.bottomHeight = Math.round(base - (mapToGlobal(m.x, m.y).y - from))
+                    else
+                        covered = coveredAt(m)
                 }
-                onDoubleClicked: app.bottomHeight = 0
+                onExited: covered = false
+                onDoubleClicked: m => {
+                    if (!coveredAt(m))
+                        app.bottomHeight = 0
+                }
             }
         }
     }

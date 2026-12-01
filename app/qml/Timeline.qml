@@ -171,6 +171,11 @@ Rectangle {
     readonly property int activeTrack: activeItem ? activeItem.track : -1
     readonly property var markClip: activeItem ? activeItem.markClip : null
     readonly property bool canJump: !!activeItem && activeItem.canJump
+    // A row's preview box is under this point of the window (its top edge,
+    // where the host sizes the timeline, gives way to it).
+    function coversAt(sx, sy) {
+        return rowItems.some(r => !!r && !!r.coversAt && r.coversAt(sx, sy))
+    }
     function activate(key) {
         activeKey = key
         states[setId + "|active"] = key
@@ -304,10 +309,39 @@ Rectangle {
         // —— Everything on one line: 声学追踪 (the host's, it takes what width
         // is left); play and the time (Enter, or the cursor's preview, plays
         // from the cursor), towards the middle; the speed; the board's keys (the host's: the cameras, the lock,
-        // 撤回 and ✓, the sound, the output, ＋); 循环 or 单次; 渐变 (播放设置). The keys act on the active row (the one track). ——
+        // the sound, the output, ＋; 还原 and ✓ come where a change is let go); 循环 or 单次; 渐变 (播放设置). The keys act on the active row (the one track). ——
         RowLayout {
             id: topLine
             readonly property var row: line.activeItem
+            // Space plays a paused track at once. Playing, the first Space only
+            // arms the pause key (it glows red) and a second one within 3 s
+            // pauses: one stray touch during a show never stops the picture.
+            property bool pauseArmed: false
+            readonly property bool rowPlaying: !!row && row.playing
+            onRowPlayingChanged: pauseArmed = false
+            onRowChanged: pauseArmed = false
+            Timer {
+                id: pauseLapse
+                interval: 3000
+                onTriggered: topLine.pauseArmed = false
+            }
+            Shortcut {
+                sequence: "Space"
+                context: Qt.ApplicationShortcut
+                enabled: !!topLine.row && topLine.row.canPlay && !!line.player && line.player.keysLive
+                onActivated: {
+                    if (!topLine.row.playing) {
+                        topLine.pauseArmed = false
+                        topLine.row.togglePlay()
+                    } else if (topLine.pauseArmed) {
+                        topLine.pauseArmed = false
+                        topLine.row.togglePlay()
+                    } else {
+                        topLine.pauseArmed = true
+                        pauseLapse.restart()
+                    }
+                }
+            }
             Layout.fillWidth: true
             Layout.preferredHeight: line.topLineHeight
             spacing: 6
@@ -345,7 +379,25 @@ Rectangle {
                     rightPadding: 0
                     iconName: !!topLine.row && topLine.row.playing ? "pause" : "play"
                     enabled: !!topLine.row && topLine.row.canPlay
+                    icon.color: topLine.pauseArmed ? Theme.danger : contentColor
                     onClicked: topLine.row.togglePlay()
+                    // Armed by Space: a red glow, breathing, until Space again
+                    // pauses or it lapses.
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        radius: Theme.radius - 1
+                        visible: topLine.pauseArmed
+                        color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.16)
+                        border.width: 1.5
+                        border.color: Theme.danger
+                        SequentialAnimation on opacity {
+                            running: topLine.pauseArmed
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 1; to: 0.45; duration: 450; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 0.45; to: 1; duration: 450; easing.type: Easing.InOutSine }
+                        }
+                    }
                 }
                 Rectangle {
                     x: playKey.width

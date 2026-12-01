@@ -114,6 +114,10 @@ Item {
     readonly property real notchZoom: 1.15
     // For TrackPiece, which takes the row as its view.
     readonly property var emptyClip: ({ entry: { id: "", path: "", title: "", duration: 0, video: false }, n: 0, start: 0, length: 0 })
+    // One of its preview boxes is under this point of the window.
+    function coversAt(sx, sy) {
+        return previews.covers(sx, sy)
+    }
     function tempoColor(bpm) {
         return view.tempoColor(bpm)
     }
@@ -616,6 +620,11 @@ Item {
         Item {
             id: previews
             visible: !row.camera && row.main
+            // A preview box under this point of the window: the timeline's
+            // top edge (sizing it, Main.qml) lets it have the press there.
+            function covers(sx, sy) {
+                return visible && (cursorThumb.covers(sx, sy) || heardThumb.covers(sx, sy))
+            }
             z: 40
             // Standing on the whole-row bar, over the keys above it.
             y: row.barHeight - height
@@ -676,6 +685,7 @@ Item {
             // 1. The cursor: the still frame there, from the timeline's own
             // small frames (no decoder of its own).
             Thumb {
+                id: cursorThumb
                 visible: previews.cursorShown
                 boxW: previews.boxW
                 boxH: previews.boxH
@@ -722,6 +732,7 @@ Item {
             // a small decoder of its own (the one following's picture in
             // 声学追踪 had), only while shown.
             Thumb {
+                id: heardThumb
                 visible: !!previews.heardClip
                 boxW: previews.boxW
                 boxH: previews.boxH
@@ -1358,6 +1369,13 @@ Item {
 
         readonly property bool hot: area.containsMouse && live
         readonly property real boxX: Math.round(middle - boxW / 2)
+        // Whether its box, shown, is under this point of the window.
+        function covers(sx, sy) {
+            if (!visible || !box.visible)
+                return false
+            const p = box.mapFromItem(null, sx, sy)
+            return p.x >= 0 && p.y >= 0 && p.x <= box.width && p.y <= box.height
+        }
 
         Rectangle {
             id: box
