@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(KVJ VERSION 0.5.3 LANGUAGES CXX)
+project(KVJ VERSION 0.5.4 LANGUAGES CXX)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
