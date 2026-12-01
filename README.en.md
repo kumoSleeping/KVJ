@@ -3,14 +3,11 @@
     <img src="docs/readme-assets/icon.png" width="88" height="88" alt="SyncVJ Player">
   </p>
 
-  <h1>
-    KDJ:<br>
-    <em>SyncVJ Player</em>
-  </h1>
+  <h1>KDJ: <em>SyncVJ Player</em></h1>
 
   <p>
     <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-lightgrey?style=flat-square" alt="License">
-    <a href="https://github.com/kumoSleeping/KVJ/releases"><img src="https://img.shields.io/github/v/release/kumoSleeping/KVJ?include_prereleases&style=flat-square&label=release&color=orange" alt="Release"></a>
+    <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases"><img src="https://img.shields.io/github/v/release/kumoSleeping/SyncVJ-Player?include_prereleases&style=flat-square&label=release&color=orange" alt="Release"></a>
     <img src="https://img.shields.io/badge/Rust-dea584?style=flat-square&logo=rust&logoColor=black" alt="Rust">
     <img src="https://img.shields.io/badge/Qt_6-41CD52?style=flat-square&logo=qt&logoColor=white" alt="Qt 6">
     <img src="https://img.shields.io/badge/C++-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++">
@@ -18,27 +15,24 @@
 
   <br>
 
-  <img src="docs/readme-assets/01-effects.webp" alt="Effects, reactions and stickers" width="920">
-  <br>
-  <img src="docs/readme-assets/02-library.webp" alt="Library and analysing ahead" width="455">
-  <img src="docs/readme-assets/03-follow.webp" alt="Start following" width="455">
+  <img src="docs/readme-assets/showcase.webp" alt="SyncVJ Player" width="920">
 </div>
 
 ---
 
 [中文](README.md)
 
-**SyncVJ Player** (codename KVJ) is a lightweight VJ player made for live shows that follows the DJ's music by itself with an acoustic algorithm: **acoustic tracking** (声学追踪) compares the sound the DJ is playing with the sound of the videos on a track, quickly finds the matching video and position, and plays it in sync; the speed and jumps can also be set by hand. Effects to lift the room and match its mood come with it, along with emoji reactions, text and stickers. macOS and Windows.
+**SyncVJ Player** is a lightweight VJ player in the KDJ series, made for live shows. It follows the DJ's music by itself with an acoustic algorithm: **acoustic tracking** (声学追踪) compares the sound the DJ is playing with the sound of the videos on a track, quickly finds the matching video and position, and plays it in sync; the speed and jumps can also be set by hand. Effects to lift the room and match its mood come with it, along with emoji reactions, text and stickers. macOS and Windows.
 
 ## Download & install
 
-These are the latest version's packages; every version is listed under [Releases](https://github.com/kumoSleeping/KVJ/releases).
+These are the latest version's packages; every version is listed under [Releases](https://github.com/kumoSleeping/SyncVJ-Player/releases).
 
 <!-- release-package-size-badges:start -->
 <p>
-  <a href="https://github.com/kumoSleeping/KVJ/releases/latest/download/KVJ-macos-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple_Silicon-black?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Apple Silicon"></a>
-  <a href="https://github.com/kumoSleeping/KVJ/releases/latest/download/KVJ-windows-x64.zip"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
-  <a href="https://github.com/kumoSleeping/KVJ/releases"><img src="https://img.shields.io/badge/More-Releases-555555?style=for-the-badge&logo=github&logoColor=white" alt="More releases"></a>
+  <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases/latest/download/KVJ-macos-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple_Silicon-black?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Apple Silicon"></a>
+  <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases/latest/download/KVJ-windows-x64.zip"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
+  <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases"><img src="https://img.shields.io/badge/More-Releases-555555?style=for-the-badge&logo=github&logoColor=white" alt="More releases"></a>
 </p>
 <!-- release-package-size-badges:end -->
 

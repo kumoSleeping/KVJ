@@ -18,7 +18,7 @@ use std::{
 };
 
 pub const ENDPOINT: &str = "https://bug.kvj.kumo.ltd/v1/reports";
-const RELEASES: &str = "https://api.github.com/repos/kumoSleeping/KVJ/releases?per_page=20";
+const RELEASES: &str = "https://api.github.com/repos/kumoSleeping/SyncVJ-Player/releases?per_page=20";
 const MAX_REPORT_BYTES: usize = 256 * 1024;
 /// How much of the newest log files is read; the collector keeps 300 entries.
 const READ_BYTES: u64 = 384 * 1024;

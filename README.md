@@ -3,14 +3,11 @@
     <img src="docs/readme-assets/icon.png" width="88" height="88" alt="SyncVJ Player">
   </p>
 
-  <h1>
-    KDJ:<br>
-    <em>SyncVJ Player</em>
-  </h1>
+  <h1>KDJ: <em>SyncVJ Player</em></h1>
 
   <p>
     <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-lightgrey?style=flat-square" alt="License">
-    <a href="https://github.com/kumoSleeping/KVJ/releases"><img src="https://img.shields.io/github/v/release/kumoSleeping/KVJ?include_prereleases&style=flat-square&label=release&color=orange" alt="Release"></a>
+    <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases"><img src="https://img.shields.io/github/v/release/kumoSleeping/SyncVJ-Player?include_prereleases&style=flat-square&label=release&color=orange" alt="Release"></a>
     <img src="https://img.shields.io/badge/Rust-dea584?style=flat-square&logo=rust&logoColor=black" alt="Rust">
     <img src="https://img.shields.io/badge/Qt_6-41CD52?style=flat-square&logo=qt&logoColor=white" alt="Qt 6">
     <img src="https://img.shields.io/badge/C++-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++">
@@ -18,27 +15,24 @@
 
   <br>
 
-  <img src="docs/readme-assets/01-effects.webp" alt="效果器、表情和贴图" width="920">
-  <br>
-  <img src="docs/readme-assets/02-library.webp" alt="媒体库与提前分析" width="455">
-  <img src="docs/readme-assets/03-follow.webp" alt="开始跟随" width="455">
+  <img src="docs/readme-assets/showcase.webp" alt="SyncVJ Player 界面" width="920">
 </div>
 
 ---
 
 [English](README.en.md)
 
-**SyncVJ Player**（旧代号 KVJ）是一款面向现场投放的轻量化 VJ 播放器，用声学算法自动追踪 DJ 正在放的音乐：**声学追踪**把 DJ 播放的声音和轨道上视频自带的声音比对，快速定位到对应的视频和位置，让画面同步播放，也可以手动调速和跳转。另附活跃现场、配合气氛的效果器，以及 emoji、文字、贴图等功能。支持 macOS 和 Windows。
+**SyncVJ Player** 是 KDJ 系列软件中一款面向现场投放的轻量化 VJ 播放器，用声学算法自动追踪 DJ 正在放的音乐：**声学追踪**把 DJ 播放的声音和轨道上视频自带的声音比对，快速定位到对应的视频和位置，让画面同步播放，也可以手动调速和跳转。另附活跃现场、配合气氛的效果器，以及 emoji、文字、贴图等功能。支持 macOS 和 Windows。
 
 ## 下载 & 安装
 
-下面是最新版本的安装包，所有版本见 [Releases](https://github.com/kumoSleeping/KVJ/releases)。
+下面是最新版本的安装包，所有版本见 [Releases](https://github.com/kumoSleeping/SyncVJ-Player/releases)。
 
 <!-- release-package-size-badges:start -->
 <p>
-  <a href="https://github.com/kumoSleeping/KVJ/releases/latest/download/KVJ-macos-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple_Silicon-black?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Apple Silicon"></a>
-  <a href="https://github.com/kumoSleeping/KVJ/releases/latest/download/KVJ-windows-x64.zip"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
-  <a href="https://github.com/kumoSleeping/KVJ/releases"><img src="https://img.shields.io/badge/More-Releases-555555?style=for-the-badge&logo=github&logoColor=white" alt="More releases"></a>
+  <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases/latest/download/KVJ-macos-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple_Silicon-black?style=for-the-badge&logo=apple&logoColor=white" alt="macOS Apple Silicon"></a>
+  <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases/latest/download/KVJ-windows-x64.zip"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows x64"></a>
+  <a href="https://github.com/kumoSleeping/SyncVJ-Player/releases"><img src="https://img.shields.io/badge/More-Releases-555555?style=for-the-badge&logo=github&logoColor=white" alt="More releases"></a>
 </p>
 <!-- release-package-size-badges:end -->
 
