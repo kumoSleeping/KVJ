@@ -992,22 +992,91 @@ Item {
                 radius: 3
                 color: row.canSeek ? Theme.text : Theme.muted
             }
-            // The cursor's head: a small triangle down, its point on the
-            // cursor's line in the lane below.
-            Shape {
+            // The cursor's head, a flag with ▶ on the ruler, its point on the
+            // cursor's line in the lane below: a click on it plays from the
+            // cursor (as Enter, or the cursor's preview), a drag moves the
+            // cursor. Grey while following holds the player (no jump then).
+            Item {
+                id: markHead
+                z: 2
                 visible: row.markT >= row.viewLeft && row.markT <= row.viewLeft + row.span
-                x: (row.markT - row.viewLeft) * row.pps - 5
-                y: ruler.height - 7
-                width: 10
-                height: 7
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    strokeWidth: -1
-                    fillColor: row.active ? Theme.text : Theme.muted
-                    startX: 0; startY: 0
-                    PathLine { x: 10; y: 0 }
-                    PathLine { x: 5; y: 7 }
-                    PathLine { x: 0; y: 0 }
+                readonly property bool hot: headArea.containsMouse && row.canJump && !headArea.dragged
+                width: 20
+                height: ruler.height - 1
+                x: Math.round((row.markT - row.viewLeft) * row.pps - width / 2)
+                y: 1
+                readonly property color fill: hot ? Theme.ok : row.active && row.canJump ? Theme.text : Theme.muted
+                Rectangle {
+                    width: parent.width
+                    height: parent.height - 4
+                    radius: 3
+                    color: markHead.fill
+                    scale: headArea.pressed && !headArea.dragged && row.canJump ? 0.92 : 1
+                    Behavior on color { ColorAnimation { duration: 90 } }
+                    // ▶
+                    Shape {
+                        anchors.centerIn: parent
+                        anchors.horizontalCenterOffset: 1
+                        width: 6
+                        height: 7
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            strokeWidth: -1
+                            fillColor: Theme.bg
+                            startX: 0; startY: 0
+                            PathLine { x: 6; y: 3.5 }
+                            PathLine { x: 0; y: 7 }
+                            PathLine { x: 0; y: 0 }
+                        }
+                    }
+                }
+                // Its point, down to the line.
+                Shape {
+                    x: parent.width / 2 - 4
+                    y: parent.height - 4
+                    width: 8
+                    height: 4
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeWidth: -1
+                        fillColor: markHead.fill
+                        startX: 0; startY: 0
+                        PathLine { x: 8; y: 0 }
+                        PathLine { x: 4; y: 4 }
+                        PathLine { x: 0; y: 0 }
+                    }
+                }
+                MouseArea {
+                    id: headArea
+                    // A little more than the flag, easy to hit.
+                    anchors.fill: parent
+                    anchors.leftMargin: -4
+                    anchors.rightMargin: -4
+                    hoverEnabled: true
+                    preventStealing: true
+                    cursorShape: Qt.PointingHandCursor
+                    property real pressX: 0
+                    property bool dragged: false
+                    onPressed: mouse => {
+                        pressX = mapToItem(ruler, mouse.x, 0).x
+                        dragged = false
+                    }
+                    onPositionChanged: mouse => {
+                        if (!pressed)
+                            return
+                        const x = mapToItem(ruler, mouse.x, 0).x
+                        if (!dragged && Math.abs(x - pressX) < 3)
+                            return
+                        dragged = true
+                        row.setMark(x)
+                    }
+                    onReleased: {
+                        if (!dragged && row.canJump)
+                            row.view.jumpRow(row)
+                        dragged = false
+                    }
+                    onCanceled: dragged = false
+                    onWheel: wheel => row.scroll(wheel, mapToItem(ruler, wheel.x, 0).x)
                 }
             }
             MouseArea {
