@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
 import QtQuick.Layouts
+import QtQuick.Shapes
 import KVJ
 
 // 声学追踪, in the middle of the timeline's one line (it fills `barHost`):
@@ -106,8 +107,7 @@ Item {
             readonly property bool warn: Engine.error.length > 0
             text: Engine.error.length > 0 ? Engine.error
                   : root.quiet ? "没有声音"
-                  : root.match ? root.match.entry.title
-                  : root.following ? root.app.phaseText(root.app.phase) : ""
+                  : root.match ? root.match.entry.title : ""
             font.pixelSize: Theme.sizeXs
             font.weight: Font.DemiBold
             color: warn ? Theme.warn : root.match ? Theme.text : Theme.muted
@@ -289,36 +289,42 @@ Item {
             color: Theme.muted
             opacity: sketch.follow ? 0.45 : 1
         }
-        Rectangle {
+        // The way it goes: a thin line and its head, short of the playhead.
+        Shape {
+            id: arrow
             visible: sketch.follow
-            x: sketch.width * sketch.playAt + 4
-            y: sketch.trackY + 6
-            width: sketch.width * (sketch.heardAt - sketch.playAt) - 10
-            height: 2
-            color: Theme.muted
-        }
-        Text {
-            visible: sketch.follow
-            x: sketch.width * sketch.heardAt - 10
-            y: sketch.trackY - 1
-            text: "›"
-            font.pixelSize: 14
-            font.weight: Font.Bold
-            color: Theme.muted
+            readonly property real x0: sketch.width * sketch.playAt + 6
+            readonly property real x1: sketch.width * sketch.heardAt - 7
+            readonly property real yy: sketch.trackY + 7
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: Theme.muted
+                strokeWidth: 1.5
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                startX: arrow.x0; startY: arrow.yy
+                PathLine { x: arrow.x1; y: arrow.yy }
+                PathMove { x: arrow.x1 - 4; y: arrow.yy - 4 }
+                PathLine { x: arrow.x1; y: arrow.yy }
+                PathLine { x: arrow.x1 - 4; y: arrow.yy + 4 }
+            }
         }
         // Where the music was heard: a thin green line through the track,
         // a dot on its top (AutoSync's light, held), the word beside it.
         Rectangle {
+            visible: !sketch.follow
             x: sketch.width * sketch.heardAt - 0.75
-            y: sketch.follow ? sketch.trackY - 10 : 44
+            y: 44
             width: 1.5
-            height: sketch.trackY + 24 - y
+            height: sketch.trackY + 20 - y
             color: Theme.ok
             opacity: 0.8
         }
         Rectangle {
             x: sketch.width * sketch.heardAt - 3.5
-            y: (sketch.follow ? sketch.trackY - 10 : 44) - 3.5
+            y: (sketch.follow ? sketch.trackY - 9 : 44) - 3.5
             width: 7
             height: 7
             radius: 3.5
@@ -326,7 +332,7 @@ Item {
         }
         Text {
             x: sketch.width * sketch.heardAt + 8
-            y: (sketch.follow ? sketch.trackY - 10 : 44) - 8
+            y: (sketch.follow ? sketch.trackY - 9 : 44) - 8
             text: sketch.follow ? "画面跳到这里" : "听到的位置"
             font.pixelSize: Theme.sizeXs
             color: Theme.muted
@@ -441,7 +447,12 @@ Item {
         enabled: running || root.canStart
         hoverEnabled: true
         implicitHeight: 28
-        implicitWidth: askRow.implicitWidth + 20
+        // As wide whatever it shows.
+        implicitWidth: 132
+        ToolTip.visible: hovered && ToolTip.text !== ""
+        ToolTip.delay: 400
+        ToolTip.text: !running ? "AutoSync：监听或跟随正在播放的音乐"
+                      : (root.app && root.app.aiLeads ? "跟随 · " : "监听 · ") + (root.app ? root.app.phaseText(root.app.phase) : "")
         background: Bezel {
             opacity: ask.enabled ? 1 : 0.45
             down: ask.down
@@ -450,7 +461,9 @@ Item {
         contentItem: Item {
             Row {
                 id: askRow
-                anchors.centerIn: parent
+                anchors.verticalCenter: parent.verticalCenter
+                x: 10
+                width: parent.width - 20
                 spacing: 7
                 // The light.
                 Item {
@@ -510,18 +523,17 @@ Item {
                     }
                 }
                 Text {
+                    id: askWord
                     anchors.verticalCenter: parent.verticalCenter
                     text: "AutoSync"
                     font.pixelSize: Theme.sizeXs
                     font.weight: Font.DemiBold
                     color: !ask.enabled ? Theme.faint : ask.running || ask.hovered ? Theme.text : Theme.body
                 }
-                Text {
-                    visible: ask.running
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.app && root.app.aiLeads ? "跟随" : "监听"
-                    font.pixelSize: 10
-                    color: Theme.muted
+                // Between the word and the level.
+                Item {
+                    width: Math.max(0, askRow.width - 12 - askWord.implicitWidth - meter.width - 3 * askRow.spacing)
+                    height: 1
                 }
                 // The level.
                 Item {
