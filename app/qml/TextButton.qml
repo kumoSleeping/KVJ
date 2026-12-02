@@ -40,15 +40,23 @@ Button {
         font: control.font
         color: control.contentColor
     }
-    background: Rectangle {
+    // Flat: a plate under the pointer only. Else a Bezel, inked when primary.
+    background: Item {
         implicitWidth: 56
-        radius: Theme.radius
-        color: control.primary ? (control.enabled ? (control.down ? Theme.body : control.hovered ? Qt.lighter(Theme.text, Theme.dark ? 0.92 : 1.6) : Theme.text) : Theme.line)
-             : control.down ? Theme.selected
-             : control.hovered && control.enabled ? Theme.hover
-             : control.flat || control.outlined ? "transparent" : Theme.inset
-        border.width: control.outlined && !control.primary ? 1 : 0
-        border.color: control.enabled ? Theme.line : Theme.hover
-        Behavior on color { ColorAnimation { duration: 90 } }
+        Rectangle {
+            anchors.fill: parent
+            visible: control.flat && !control.primary
+            radius: Theme.radius
+            color: control.down ? Theme.selected : control.hovered && control.enabled ? Theme.hover : "transparent"
+            Behavior on color { ColorAnimation { duration: 90 } }
+        }
+        Bezel {
+            anchors.fill: parent
+            visible: !control.flat || control.primary
+            opacity: control.enabled ? 1 : 0.45
+            on: control.primary
+            down: control.down
+            hovered: control.hovered && control.enabled
+        }
     }
 }

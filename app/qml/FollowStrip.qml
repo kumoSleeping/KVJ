@@ -6,8 +6,8 @@ import QtQuick.Layouts
 import KVJ
 
 // 声学追踪, in the middle of the timeline's one line (it fills `barHost`):
-// 关闭 | AutoSync (Modes): AutoSync opens a popover where 监听 or 跟随 is
-// chosen and asked again, with what they start with (the input with its channels, a
+// AutoSync (one key, its light and level inside): it opens a popover where
+// 监听 or 跟随 is chosen and asked again (停止 there too), with what they start with (the input with its channels, a
 // device with more than two listing each pair; 现场模式; 刷新; 画面偏移,
 // dragged or wheeled; for 跟随 its two helpers, 对速 and 跳转); then the input's level, what it found (the title, or
 // the phase) and how fast it hears the music. It has no picture: where the music is heard is a preview over
@@ -93,39 +93,11 @@ Item {
         anchors.fill: parent
         spacing: 6
 
-        // 关闭 | 监听 | 跟随, one key of three: off; listening only (where
-        // the music is shows over the timeline, the picture stays the
-        // player's); following (the picture goes with the music).
-        Modes {
-            Layout.preferredWidth: implicitWidth
+        // AutoSync: one key; its popover chooses 监听 or 跟随, starts and
+        // stops. Inside it, while it runs, how it goes and what it hears.
+        AutoSyncKey {
             Layout.alignment: Qt.AlignVCenter
-            mode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
-            canStart: root.canStart
-            // 关闭 at once; 监听 and 跟随 only after their popover's 开始.
-            onChosen: m => {
-                if (m === 0)
-                    Engine.stop()
-                else
-                    confirm.ask(m)
-            }
-        }
-        // The input's level, of the chosen channels, while listening (its
-        // room kept, so nothing moves).
-        Rectangle {
-            Layout.preferredWidth: 32
-            Layout.preferredHeight: 3
-            Layout.alignment: Qt.AlignVCenter
-            radius: 1.5
-            color: Theme.line
-            opacity: root.following ? 1 : 0
-            Rectangle {
-                readonly property real db: root.following && root.view.input && root.view.input.rms_dbfs !== null ? root.view.input.rms_dbfs : -70
-                width: parent.width * Math.max(0, Math.min(1, (db + 70) / 70))
-                height: parent.height
-                radius: 1.5
-                color: Theme.text
-                Behavior on width { NumberAnimation { duration: 120 } }
-            }
+            onClicked: confirm.ask(root.following && !(root.app && root.app.aiLeads) ? 1 : 2)
         }
         Text {
             id: status
@@ -163,6 +135,8 @@ Item {
     Popup {
         id: confirm
         property int mode: 1
+        // What runs now: 0 nothing, 1 监听, 2 跟随.
+        readonly property int runningMode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
         function ask(m) {
             mode = m
             open()
@@ -204,15 +178,28 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 6
+                // Each starts at once (or, the one running, stops); the words
+                // and the sketch below are the pointed one's.
                 Repeater {
-                    model: [{ mode: 1, label: "开始监听" }, { mode: 2, label: "开始跟随" }]
+                    model: [{ mode: 1, word: "监听" }, { mode: 2, word: "跟随" }]
                     TextButton {
                         required property var modelData
+                        readonly property bool runs: confirm.runningMode === modelData.mode
                         Layout.fillWidth: true
-                        text: modelData.label
+                        text: (runs ? "停止" : "开始") + modelData.word
                         primary: confirm.mode === modelData.mode
                         outlined: !primary
-                        onClicked: confirm.mode = modelData.mode
+                        enabled: runs || root.following || root.canStart
+                        onHoveredChanged: if (hovered) confirm.mode = modelData.mode
+                        onClicked: {
+                            if (runs) {
+                                Engine.stop()
+                                confirm.close()
+                            } else {
+                                confirm.mode = modelData.mode
+                                confirm.go()
+                            }
+                        }
                     }
                 }
             }
@@ -265,28 +252,11 @@ Item {
                 }
                 OffsetKey { owner: root }
             }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 2
-                spacing: 6
-                Item { Layout.fillWidth: true }
-                TextButton {
-                    flat: true
-                    text: "取消"
-                    onClicked: confirm.close()
-                }
-                TextButton {
-                    primary: true
-                    text: confirm.mode === 1 ? "开始监听" : "开始跟随"
-                    enabled: (root.following || root.canStart)
-                    onClicked: confirm.go()
-                }
-            }
         }
     }
 
     // What 监听 and 跟随 do, drawn: a track with its entries and the
-    // playhead; the place the music is heard at, framed in red. 监听: the
+    // playhead; the place the music is heard at, a thin green line. 监听: the
     // place stands out as a small picture over the track, the playhead stays.
     // 跟随: the playhead goes there.
     component Sketch: Item {
@@ -336,46 +306,52 @@ Item {
             font.weight: Font.Bold
             color: Theme.muted
         }
+        // Where the music was heard: a thin green line through the track,
+        // a dot on its top (AutoSync's light, held), the word beside it.
+        Rectangle {
+            x: sketch.width * sketch.heardAt - 0.75
+            y: sketch.follow ? sketch.trackY - 10 : 44
+            width: 1.5
+            height: sketch.trackY + 24 - y
+            color: Theme.ok
+            opacity: 0.8
+        }
+        Rectangle {
+            x: sketch.width * sketch.heardAt - 3.5
+            y: (sketch.follow ? sketch.trackY - 10 : 44) - 3.5
+            width: 7
+            height: 7
+            radius: 3.5
+            color: Theme.ok
+        }
+        Text {
+            x: sketch.width * sketch.heardAt + 8
+            y: (sketch.follow ? sketch.trackY - 10 : 44) - 8
+            text: sketch.follow ? "画面跳到这里" : "听到的位置"
+            font.pixelSize: Theme.sizeXs
+            color: Theme.muted
+        }
         // 监听: the small picture of where it is heard, over the track.
         Rectangle {
             visible: !sketch.follow
             x: sketch.width * sketch.heardAt - width / 2
-            y: 8
-            width: 56
-            height: 32
+            y: 2
+            width: 52
+            height: 30
             radius: 4
-            color: "black"
-            border.width: 1.5
-            border.color: Theme.dark ? "#f0883e" : "#e8590c"
+            color: Theme.dark ? "#05070a" : "#2a2a2e"
+            border.width: 1
+            border.color: Theme.line
         }
         // 跟随: the playhead, there now.
         Rectangle {
             visible: sketch.follow
             x: sketch.width * sketch.heardAt - 1.5
-            y: sketch.trackY - 8
+            y: sketch.trackY - 4
             width: 3
-            height: 30
+            height: 22
             radius: 1.5
             color: Theme.text
-        }
-        // The red frame: what the music was matched to.
-        Rectangle {
-            x: sketch.width * sketch.heardAt - width / 2
-            y: sketch.follow ? sketch.trackY - 12 : 3
-            width: sketch.follow ? 34 : 68
-            height: sketch.follow ? 38 : sketch.trackY + 20 - 3
-            radius: 5
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.danger
-        }
-        Text {
-            x: sketch.width * sketch.heardAt + (sketch.follow ? 22 : 40)
-            y: sketch.follow ? sketch.trackY - 10 : 6
-            text: sketch.follow ? "画面跳转位置" : "识别位置"
-            font.pixelSize: Theme.sizeXs
-            font.weight: Font.DemiBold
-            color: Theme.danger
         }
     }
 
@@ -442,72 +418,140 @@ Item {
         }
     }
 
-    // 关闭 | AutoSync: two keys on one plate. AutoSync opens the popover
-    // where 监听 or 跟随 is chosen and started; inked while either runs, and
-    // says which. It can start only when the track has something to follow;
-    // 关闭 is there while it listens.
-    component Modes: Rectangle {
-        id: modes
-        property int mode: 0
-        property bool canStart: false
-        signal chosen(int mode)
-        readonly property var keys: [
-            // 关闭: its sign alone, narrow.
-            { label: "", icon: "power", tip: "关闭：不监听也不跟随" },
-            { label: modes.mode === 1 ? "AutoSync · 监听" : modes.mode === 2 ? "AutoSync · 跟随" : "AutoSync", icon: "" }
-        ]
+    // AutoSync, one framed key: a light, the word (and 监听 or 跟随 while it
+    // runs), a level of five bars.
+    //   light: a hollow ring at rest; looking for the music (indexing,
+    //   listening, searching) a ping goes out from it again and again; found
+    //   and held, green, breathing; no sound, amber; an error, red.
+    //   level: the input's, five thin bars a little apart in height so it
+    //   lives; amber near the top. At rest, five faint dots.
+    component AutoSyncKey: AbstractButton {
+        id: ask
+        readonly property bool running: root.following
+        readonly property string phase: root.app ? root.app.phase : ""
+        readonly property bool held: running && !!root.match && phase === "matched"
+        readonly property bool looking: running && !held && !root.quiet
+        readonly property bool failed: Engine.error.length > 0 || phase === "failed"
+        readonly property color lightColor: failed ? Theme.danger : root.quiet ? Theme.warn : held ? Theme.ok : Theme.text
+        readonly property real level: {
+            const db = running && root.view.input && root.view.input.rms_dbfs !== null && root.view.input.rms_dbfs !== undefined
+                ? root.view.input.rms_dbfs : -70
+            return Math.max(0, Math.min(1, (db + 60) / 60))
+        }
+        enabled: running || root.canStart
+        hoverEnabled: true
         implicitHeight: 28
-        implicitWidth: modeRow.implicitWidth + 4
-        radius: Theme.radius
-        color: Theme.inset
-        RowLayout {
-            id: modeRow
-            anchors.fill: parent
-            anchors.margins: 2
-            spacing: 2
-            Repeater {
-                model: modes.keys
-                AbstractButton {
-                    id: modeKey
-                    required property var modelData
-                    required property int index
-                    readonly property bool on: index === 0 ? modes.mode === 0 : modes.mode > 0
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: modelData.label !== "" ? label.implicitWidth + 20 : 30
-                    hoverEnabled: true
-                    enabled: on || index === 0 || modes.mode > 0 || modes.canStart
-                    // AutoSync opens its popover even while it runs (to change which).
-                    onClicked: if (index > 0) modes.chosen(modes.mode > 0 ? modes.mode : 2)
-                               else if (!on) modes.chosen(0)
-                    background: Rectangle {
-                        radius: Theme.radius - 2
-                        color: modeKey.on ? Theme.text : modeKey.down ? Theme.selected
-                             : modeKey.hovered && modeKey.enabled ? Theme.hover : "transparent"
-                        Behavior on color { ColorAnimation { duration: 90 } }
+        implicitWidth: askRow.implicitWidth + 20
+        background: Bezel {
+            opacity: ask.enabled ? 1 : 0.45
+            down: ask.down
+            hovered: ask.hovered && ask.enabled
+        }
+        contentItem: Item {
+            Row {
+                id: askRow
+                anchors.centerIn: parent
+                spacing: 7
+                // The light.
+                Item {
+                    width: 12
+                    height: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    // A ping going out, while it looks.
+                    Rectangle {
+                        id: ping
+                        anchors.centerIn: parent
+                        width: 4
+                        height: width
+                        radius: width / 2
+                        color: "transparent"
+                        border.width: 1
+                        border.color: ask.lightColor
+                        visible: ask.looking
+                        SequentialAnimation {
+                            running: ask.looking
+                            loops: Animation.Infinite
+                            ParallelAnimation {
+                                NumberAnimation { target: ping; property: "width"; from: 4; to: 13; duration: 1100; easing.type: Easing.OutCubic }
+                                NumberAnimation { target: ping; property: "opacity"; from: 0.9; to: 0; duration: 1100; easing.type: Easing.OutCubic }
+                            }
+                            PauseAnimation { duration: 250 }
+                        }
                     }
-                    contentItem: Item {
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 4
-                            IconImage {
-                                visible: modeKey.modelData.icon !== ""
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 13
-                                height: 13
-                                source: modeKey.modelData.icon ? "icons/" + modeKey.modelData.icon + ".svg" : ""
-                                sourceSize: Qt.size(13, 13)
-                                color: label.color
-                            }
-                            Text {
-                                id: label
-                                visible: text !== ""
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modeKey.modelData.label
-                                font.pixelSize: Theme.sizeXs
-                                font.weight: modeKey.on ? Font.DemiBold : Font.Normal
-                                color: modeKey.on ? Theme.bg : !modeKey.enabled ? Theme.faint
-                                     : modeKey.hovered ? Theme.text : Theme.muted
-                            }
+                    // Its middle: a ring at rest, a dot while it runs.
+                    Rectangle {
+                        id: dot
+                        anchors.centerIn: parent
+                        width: ask.running ? 6 : 8
+                        height: width
+                        radius: width / 2
+                        color: ask.running ? ask.lightColor : "transparent"
+                        border.width: ask.running ? 0 : 1.5
+                        border.color: ask.enabled ? Theme.muted : Theme.faint
+                        Behavior on width { NumberAnimation { duration: 160 } }
+                        Behavior on color { ColorAnimation { duration: 200 } }
+                        SequentialAnimation on opacity {
+                            running: ask.held
+                            loops: Animation.Infinite
+                            NumberAnimation { to: 0.55; duration: 900; easing.type: Easing.InOutSine }
+                            NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine }
+                            onStopped: dot.opacity = 1
+                        }
+                    }
+                    // Held: a soft glow round the green.
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: ask.lightColor
+                        opacity: ask.held ? dot.opacity * 0.22 : 0
+                        Behavior on opacity { NumberAnimation { duration: 200 } }
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "AutoSync"
+                    font.pixelSize: Theme.sizeXs
+                    font.weight: Font.DemiBold
+                    color: !ask.enabled ? Theme.faint : ask.running || ask.hovered ? Theme.text : Theme.body
+                }
+                Text {
+                    visible: ask.running
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.app && root.app.aiLeads ? "跟随" : "监听"
+                    font.pixelSize: 10
+                    color: Theme.muted
+                }
+                // The level.
+                Item {
+                    id: meter
+                    width: 5 * 2 + 4 * 1.5
+                    height: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    property real t: 0
+                    Timer {
+                        interval: 60
+                        repeat: true
+                        running: ask.running
+                        onTriggered: meter.t += 0.06
+                    }
+                    Repeater {
+                        model: 5
+                        Rectangle {
+                            required property int index
+                            // Each bar a little apart from the level, slowly.
+                            readonly property real share: ask.running
+                                ? Math.max(0.12, Math.min(1, ask.level * (0.7 + 0.3 * Math.sin(meter.t * (2.1 + index * 0.9) + index * 1.7))
+                                                          * [0.75, 1, 0.9, 0.8, 0.6][index]))
+                                : 0
+                            x: index * 3.5
+                            width: 2
+                            height: ask.running ? Math.max(2, Math.round(share * meter.height)) : 2
+                            y: (meter.height - height) / 2
+                            radius: 1
+                            color: !ask.running ? Theme.line : share > 0.85 ? Theme.warn : ask.held ? Theme.ok : Theme.text
+                            Behavior on height { NumberAnimation { duration: 90 } }
                         }
                     }
                 }

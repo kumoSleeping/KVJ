@@ -57,6 +57,7 @@ qt_add_qml_module(KVJ
         qml/IdList.qml
         qml/KeyTag.qml
         qml/KeyHint.qml
+        qml/Bezel.qml
         qml/Prefs.qml
         qml/AddPop.qml
         qml/Timeline.qml

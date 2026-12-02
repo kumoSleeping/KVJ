@@ -770,6 +770,7 @@ ColumnLayout {
                 // on the air at once.
                 IconButton {
                     iconName: Switcher.follow ? "lock-open" : "lock"
+                    framed: true
                     active: !Switcher.follow
                     tip: Switcher.follow ? "实时：画板上的每一下改动，观众立刻看到（点一下改为确认后上屏）"
                                          : "确认后上屏：观众一直看上一次上屏的画面，改动松手处的 ✓（Tab）才换（点一下改为实时）"
@@ -786,8 +787,10 @@ ColumnLayout {
                 implicitHeight: Theme.control
                 radius: Theme.radius
                 color: "transparent"
-                border.width: 1
-                border.color: Theme.line
+                Bezel {
+                    anchors.fill: parent
+                    z: -1
+                }
                 TextButton {
                     id: soundKey
                     readonly property var out: composer.output

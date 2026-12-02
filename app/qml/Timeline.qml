@@ -9,7 +9,7 @@ import KVJ
 // editor's: one track (画面). On top a slim bar
 // for the active row (the track row pressed last, its name inked): its
 // zoom keys − (Enter plays it from its cursor)
-// 整轨 + (− = \ too) and 缩放同步's link, then how long a jump dissolves. Then the rows
+// + (− = too; \ shows it whole) and 缩放同步's link, then how long a jump dissolves. Then the rows
 // (TrackRow), each its own play bar (its name at the left; pressed, its
 // layer is chosen on the board), its own ruler and view (zoom and scroll
 // are a row's own) and its own cursor: a press on a row's timeline only
@@ -363,8 +363,10 @@ Rectangle {
                 implicitHeight: Theme.control
                 radius: Theme.radius
                 color: "transparent"
-                border.width: 1
-                border.color: Theme.line
+                Bezel {
+                    anchors.fill: parent
+                    z: -1
+                }
                 TextButton {
                     id: playKey
                     flat: true
@@ -550,8 +552,10 @@ Rectangle {
                 implicitHeight: Theme.control
                 radius: Theme.radius
                 color: "transparent"
-                border.width: 1
-                border.color: Theme.line
+                Bezel {
+                    anchors.fill: parent
+                    z: -1
+                }
                 // The entry's tempo, read as the timeline's lane reads it.
                 WaveStrip {
                     id: tempoProbe
@@ -739,7 +743,8 @@ Rectangle {
                 Layout.preferredWidth: keys ? keys.implicitWidth : 0
                 implicitHeight: keys ? keys.implicitHeight : 0
             }
-            // The track's zoom, − 整轨 + in one outline (−, \ and = on the keyboard).
+            // The track's zoom, − + in one frame (− and = on the keyboard; \\ or a
+            // double-click on the ruler shows it whole).
             Rectangle {
                 id: zoomBox
                 readonly property var r: topLine.row
@@ -748,31 +753,29 @@ Rectangle {
                 implicitHeight: Theme.control
                 radius: Theme.radius
                 color: "transparent"
-                border.width: 1
-                border.color: Theme.line
+                Bezel {
+                    anchors.fill: parent
+                    z: -1
+                }
                 Row {
                     id: zoomRow
                     anchors.centerIn: parent
                     Repeater {
-                        model: [{ label: "−", key: "−", name: "zoomOut", tip: "缩小轨道" },
-                                { label: "整轨", key: "\\", name: "fit", tip: "显示整条轨道（也可双击标尺）" },
-                                { label: "+", key: "=", name: "zoomIn", tip: "放大轨道" }]
+                        model: [{ label: "−", key: "−", name: "zoomOut", tip: "缩小轨道", step: 1 / 1.3 },
+                                { label: "+", key: "=", name: "zoomIn", tip: "放大轨道", step: 1.3 }]
                         AbstractButton {
                             id: zk
                             required property var modelData
                             required property int index
                             readonly property var r: zoomBox.r
-                            implicitWidth: zkText.implicitWidth + (index === 1 ? 14 : 18)
+                            implicitWidth: zkText.implicitWidth + 18
                             implicitHeight: Theme.control - 4
-                            autoRepeat: index !== 1
+                            autoRepeat: true
                             hoverEnabled: true
-                            enabled: !!r && (index === 2 ? r.total > 0 && r.pps < r.maxScale - 1e-6 : r.zoomed)
+                            enabled: !!r && (index === 1 ? r.total > 0 && r.pps < r.maxScale - 1e-6 : r.zoomed)
                             onClicked: {
                                 Prefs.flash(modelData.name)
-                                if (index === 1)
-                                    r.fit()
-                                else
-                                    r.zoomStep(index === 0 ? 1 / 1.3 : 1.3)
+                                r.zoomStep(modelData.step)
                             }
                             background: Rectangle {
                                 radius: Theme.radius - 2
@@ -783,7 +786,7 @@ Rectangle {
                                 text: zk.modelData.label
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
-                                font.pixelSize: zk.index === 1 ? Theme.sizeXs : Theme.sizeLg
+                                font.pixelSize: Theme.sizeLg
                                 color: zk.enabled ? (zk.hovered ? Theme.text : Theme.body) : Theme.faint
                             }
                             KeyHint {
@@ -905,11 +908,10 @@ Rectangle {
         onReleased: p.letGo(direction)
         onCanceled: p.letGo(direction)
         readonly property bool bent: line.bending === direction
-        background: Rectangle {
-            radius: Theme.radius - 1
-            color: nk.bent || nk.down ? Theme.selected : nk.hovered && nk.enabled ? Theme.hover : "transparent"
-            border.width: 1
-            border.color: nk.bent ? Theme.warn : Theme.line
+        background: Bezel {
+            opacity: nk.enabled ? 1 : 0.45
+            down: nk.bent || nk.down
+            hovered: nk.hovered && nk.enabled
         }
         contentItem: Text {
             id: nkText
