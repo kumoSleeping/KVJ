@@ -55,6 +55,7 @@ qt_add_qml_module(KVJ
         qml/Reactions.qml
         qml/Words.qml
         qml/IdList.qml
+        qml/KeyTag.qml
         qml/AddPop.qml
         qml/Timeline.qml
         qml/TrackRow.qml

@@ -195,6 +195,8 @@ Rectangle {
     // the top on the air first (跳转置顶, always).
     readonly property bool jumpRaises: true
     function jumpRow(r) {
+        if (r)
+            r.jumpArmed = false
         if (!r || !r.canJump)
             return
         activate(r.key)

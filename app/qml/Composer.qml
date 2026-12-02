@@ -1938,6 +1938,17 @@ ColumnLayout {
                     onClicked: Switcher.apply()
                 }
             }
+            // Its key, a small mark hung outside its top right corner.
+            KeyTag {
+                anchors.left: parent.right
+                anchors.leftMargin: -10
+                anchors.bottom: parent.top
+                anchors.bottomMargin: -7
+                implicitHeight: 14
+                size: 9
+                text: "Tab"
+                tint: Theme.muted
+            }
         }
         // Where the pointer is over the board, for keys put by a change made
         // without it.
@@ -1979,7 +1990,11 @@ ColumnLayout {
         id: asideLater
         interval: 150
         onTriggered: {
-            if (!Switcher.follow && Switcher.pending && !airBar.shown && !composer.pointerDown)
+            if (Switcher.follow || !Switcher.pending || airBar.shown)
+                return
+            if (composer.pointerDown)
+                restart()
+            else
                 airBar.putAside()
         }
     }

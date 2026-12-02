@@ -133,6 +133,23 @@ Item {
     property bool jumpArmed: false
     onMarkTChanged: jumpArmed = false
     onCanJumpChanged: if (!canJump) jumpArmed = false
+    // A press at lane (or ruler) pixel `x` on the cursor's line, a little
+    // either side of it: the first arms the jump (red, with Enter beside
+    // it), the next jumps. False when `x` is not on the line.
+    function nearCursor(x) {
+        return !!markClip && canJump && Math.abs(x - (markT - viewLeft) * pps) <= 6
+    }
+    function pressCursor(x) {
+        if (!nearCursor(x))
+            return false
+        if (jumpArmed) {
+            jumpArmed = false
+            view.jumpRow(row)
+        } else {
+            jumpArmed = true
+        }
+        return true
+    }
     // The cursor was placed by hand and not jumped to yet: a jump waiting,
     // which the cursor's preview shows.
     property bool cursorArmed: false
@@ -1023,27 +1040,17 @@ Item {
                 hoverEnabled: true
                 preventStealing: true
                 cursorShape: row.clips.length ? Qt.PointingHandCursor : Qt.ArrowCursor
-                // A press on the cursor's head (a little either side of it)
-                // arms the jump, or jumps when armed; anywhere else it places
-                // the cursor, and a drag moves it.
+                // A press on the cursor's line arms the jump, or jumps when
+                // armed (row.pressCursor); anywhere else it places the
+                // cursor, and a drag moves it.
                 property bool onHead: false
-                function atHead(x) {
-                    const hx = (row.markT - row.viewLeft) * row.pps
-                    return !!row.markClip && row.canJump && Math.abs(x - hx) <= 8
-                }
                 onPressed: mouse => {
-                    onHead = atHead(mouse.x)
-                    if (!onHead) {
+                    onHead = row.pressCursor(mouse.x)
+                    if (!onHead)
                         row.setMark(mouse.x)
-                    } else if (row.jumpArmed) {
-                        row.jumpArmed = false
-                        row.view.jumpRow(row)
-                    } else {
-                        row.jumpArmed = true
-                    }
                 }
                 onPositionChanged: mouse => {
-                    if (pressed && (!onHead || !atHead(mouse.x))) {
+                    if (pressed && (!onHead || !row.nearCursor(mouse.x))) {
                         onHead = false
                         row.setMark(mouse.x)
                     }
@@ -1148,7 +1155,7 @@ Item {
                 height: lane.height
                 color: "#80ffffff"
             }
-            // The cursor.
+            // The cursor: red while a jump is armed, Enter at its right.
             Rectangle {
                 visible: row.markT >= row.viewLeft && row.markT <= row.viewLeft + row.span
                 x: (row.markT - row.viewLeft) * row.pps - 1.5
@@ -1156,10 +1163,17 @@ Item {
                 height: lane.height
                 color: "#99000000"
                 Rectangle {
-                    x: 1
-                    width: 1
+                    x: row.jumpArmed ? 0.5 : 1
+                    width: row.jumpArmed ? 2 : 1
                     height: parent.height
-                    color: "white"
+                    color: row.jumpArmed ? Theme.danger : "white"
+                }
+                KeyTag {
+                    visible: row.jumpArmed
+                    x: 6
+                    y: 6
+                    text: "Enter"
+                    tint: Theme.danger
                 }
             }
             Item {
@@ -1274,11 +1288,20 @@ Item {
                         }
                         return
                     }
-                    row.setMark(mouse.x)
-                }
-                onPositionChanged: mouse => {
-                    if (pressed && (pressedButtons & Qt.LeftButton))
+                    onLine = row.pressCursor(mouse.x)
+                    if (!onLine)
                         row.setMark(mouse.x)
+                }
+                // Pressed on the cursor's line (arming or jumping): a drag
+                // off it moves the cursor as usual.
+                property bool onLine: false
+                onPositionChanged: mouse => {
+                    if (!pressed || !(pressedButtons & Qt.LeftButton))
+                        return
+                    if (onLine && row.nearCursor(mouse.x))
+                        return
+                    onLine = false
+                    row.setMark(mouse.x)
                 }
                 onWheel: wheel => row.scroll(wheel, wheel.x)
             }

@@ -208,11 +208,17 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (watched == m_window
-            && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease)) {
+        if (watched != m_window)
+            return false;
+        const QEvent::Type type = event->type();
+        // A release the system took (a drag of the title bar, a native
+        // dialog) never comes: the pointer moving with no button down lets go.
+        const bool letGo = type == QEvent::MouseButtonRelease
+            || (m_down && type == QEvent::MouseMove && static_cast<QMouseEvent *>(event)->buttons() == Qt::NoButton);
+        if (type == QEvent::MouseButtonPress || letGo) {
+            m_down = type == QEvent::MouseButtonPress;
             const QPointF at = static_cast<QMouseEvent *>(event)->scenePosition();
-            QMetaObject::invokeMethod(m_window,
-                                      event->type() == QEvent::MouseButtonPress ? "pointerPressed" : "pointerReleased",
+            QMetaObject::invokeMethod(m_window, m_down ? "pointerPressed" : "pointerReleased",
                                       Q_ARG(QVariant, QVariant(at)));
         }
         return false;
@@ -220,6 +226,7 @@ protected:
 
 private:
     QObject *m_window;
+    bool m_down = false;
 };
 
 } // namespace
