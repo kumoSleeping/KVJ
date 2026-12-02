@@ -739,6 +739,62 @@ Rectangle {
                 Layout.preferredWidth: keys ? keys.implicitWidth : 0
                 implicitHeight: keys ? keys.implicitHeight : 0
             }
+            // The track's zoom, − 全览 + in one outline (−, \ and = on the keyboard).
+            Rectangle {
+                id: zoomBox
+                readonly property var r: topLine.row
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: zoomRow.implicitWidth + 4
+                implicitHeight: Theme.control
+                radius: Theme.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.line
+                Row {
+                    id: zoomRow
+                    anchors.centerIn: parent
+                    Repeater {
+                        model: [{ label: "−", key: "−", name: "zoomOut", tip: "缩小轨道" },
+                                { label: "全览", key: "\\", name: "fit", tip: "整条轨道（也可双击标尺）" },
+                                { label: "+", key: "=", name: "zoomIn", tip: "放大轨道" }]
+                        AbstractButton {
+                            id: zk
+                            required property var modelData
+                            required property int index
+                            readonly property var r: zoomBox.r
+                            implicitWidth: zkText.implicitWidth + (index === 1 ? 14 : 18)
+                            implicitHeight: Theme.control - 4
+                            autoRepeat: index !== 1
+                            hoverEnabled: true
+                            enabled: !!r && (index === 2 ? r.total > 0 && r.pps < r.maxScale - 1e-6 : r.zoomed)
+                            onClicked: {
+                                Prefs.flash(modelData.name)
+                                if (index === 1)
+                                    r.fit()
+                                else
+                                    r.zoomStep(index === 0 ? 1 / 1.3 : 1.3)
+                            }
+                            background: Rectangle {
+                                radius: Theme.radius - 2
+                                color: zk.down ? Theme.selected : zk.hovered && zk.enabled ? Theme.hover : "transparent"
+                            }
+                            contentItem: Text {
+                                id: zkText
+                                text: zk.modelData.label
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                font.pixelSize: zk.index === 1 ? Theme.sizeXs : Theme.sizeLg
+                                color: zk.enabled ? (zk.hovered ? Theme.text : Theme.body) : Theme.faint
+                            }
+                            KeyHint {
+                                name: zk.modelData.name
+                                text: zk.modelData.key
+                                pressed: zk.down
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // —— The rows, one or two (单轨) ——
@@ -796,8 +852,7 @@ Rectangle {
                 KeyHint {
                     name: "add"
                     text: Qt.platform.os === "osx" ? "⌘B" : "Ctrl+B"
-                    hangX: -14
-                    hangY: -12
+                    dropY: 12
                 }
             }
 

@@ -9,14 +9,17 @@ KeyTag {
     property string name: ""
     property bool held: false
     property bool pressed: false
-    // How far it hangs past the corner (negative: over it).
-    property real hangX: -10
-    property real hangY: -7
+    // Its right edge this far past the corner's, its foot this far down
+    // over the top edge: it stays over what it names, not its neighbour.
+    property real outX: 4
+    property real dropY: 7
+    // Or beside it at its right, foot to foot, this far off (a thin thing:
+    // the cursor's head).
+    property bool beside: false
+    property real gapX: 3
     property bool lit: false
-    anchors.left: parent ? parent.right : undefined
-    anchors.leftMargin: hangX
-    anchors.bottom: parent ? parent.top : undefined
-    anchors.bottomMargin: hangY
+    x: parent ? (beside ? parent.width + gapX : parent.width - width + outX) : 0
+    y: parent ? (beside ? parent.height - height : dropY - height) : 0
     z: 60
     implicitHeight: 14
     size: 9

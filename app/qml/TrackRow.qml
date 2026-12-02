@@ -966,7 +966,7 @@ Item {
 
         // The row's ruler, in each entry's own time: its playhead's flag and
         // its cursor's diamond. A press or drag places the cursor, a
-        // double-click shows the whole row; − 全览 + at its right end.
+        // double-click shows the whole row (− 全览 + are on the top line).
         Item {
             id: ruler
             visible: !row.camera
@@ -1038,8 +1038,7 @@ Item {
                     name: "jump"
                     text: "Enter"
                     held: row.jumpArmed
-                    hangX: 3
-                    hangY: -7
+                    beside: true
                 }
             }
             MouseArea {
@@ -1072,45 +1071,6 @@ Item {
             PinchHandler {
                 target: null
                 onScaleChanged: delta => row.zoomAt(centroid.position.x, delta)
-            }
-            // The row's zoom keys, on a plate over the ruler's right end.
-            Rectangle {
-                anchors.right: parent.right
-                width: zoomKeys.implicitWidth + 4
-                height: parent.height
-                radius: 3
-                color: Theme.raised
-                Row {
-                    id: zoomKeys
-                    anchors.centerIn: parent
-                    spacing: 0
-                    Repeater {
-                        model: [{ label: "−", tip: "缩小这条轨道" }, { label: "全览", tip: "整条轨道（也可双击标尺）" }, { label: "+", tip: "放大这条轨道" }]
-                        AbstractButton {
-                            id: zoomKey
-                            required property var modelData
-                            required property int index
-                            implicitWidth: label.implicitWidth + 10
-                            implicitHeight: row.rulerHeight
-                            autoRepeat: index !== 1
-                            hoverEnabled: true
-                            enabled: index === 0 || index === 1 ? row.zoomed : row.total > 0 && row.pps < row.maxScale - 1e-6
-                            onClicked: index === 1 ? row.fit() : row.zoomStep(index === 0 ? 1 / 1.3 : 1.3)
-                            background: Rectangle {
-                                radius: 3
-                                color: zoomKey.down ? Theme.selected : zoomKey.hovered && zoomKey.enabled ? Theme.hover : "transparent"
-                            }
-                            contentItem: Text {
-                                id: label
-                                text: zoomKey.modelData.label
-                                font.pixelSize: 10
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                color: zoomKey.enabled ? (zoomKey.hovered ? Theme.text : Theme.muted) : Theme.faint
-                            }
-                        }
-                    }
-                }
             }
         }
 

@@ -1029,13 +1029,19 @@ ApplicationWindow {
         sequences: ["-", "Num+-"]
         context: Qt.ApplicationShortcut
         enabled: app.keysLive
-        onActivated: timeline.zoomStep(1 / 1.3)
+        onActivated: {
+            Prefs.flash("zoomOut")
+            timeline.zoomStep(1 / 1.3)
+        }
     }
     Shortcut {
         sequences: ["=", "+", "Num++"]
         context: Qt.ApplicationShortcut
         enabled: app.keysLive
-        onActivated: timeline.zoomStep(1.3)
+        onActivated: {
+            Prefs.flash("zoomIn")
+            timeline.zoomStep(1.3)
+        }
     }
     // [ puts the track's picture over everything else on the air (its 快切 key).
     Shortcut {
@@ -1049,7 +1055,10 @@ ApplicationWindow {
         sequence: "\\"
         context: Qt.ApplicationShortcut
         enabled: app.keysLive
-        onActivated: timeline.fit()
+        onActivated: {
+            Prefs.flash("fit")
+            timeline.fit()
+        }
     }
 
     // —— 素材: the videos and pictures used lately (AddPop, from the key at
