@@ -6,8 +6,8 @@ import QtQuick.Layouts
 import KVJ
 
 // 声学追踪, in the middle of the timeline's one line (it fills `barHost`):
-// 关闭 | 监听 | 跟随, one key of three (Modes): 监听 and 跟随 open a popover
-// that asks again, with what they start with (the input with its channels, a
+// 关闭 | AutoSync (Modes): AutoSync opens a popover where 监听 or 跟随 is
+// chosen and asked again, with what they start with (the input with its channels, a
 // device with more than two listing each pair; 现场模式; 刷新; 画面偏移,
 // dragged or wheeled; for 跟随 its two helpers, 对速 and 跳转); then the input's level, what it found (the title, or
 // the phase) and how fast it hears the music. It has no picture: where the music is heard is a preview over
@@ -97,7 +97,7 @@ Item {
         // the music is shows over the timeline, the picture stays the
         // player's); following (the picture goes with the music).
         Modes {
-            Layout.preferredWidth: 160
+            Layout.preferredWidth: implicitWidth
             Layout.alignment: Qt.AlignVCenter
             mode: !root.following ? 0 : root.app && root.app.aiLeads ? 2 : 1
             canStart: root.canStart
@@ -195,10 +195,26 @@ Item {
         contentItem: ColumnLayout {
             spacing: 10
             Text {
-                text: confirm.mode === 1 ? "开始监听" : "开始跟随"
+                text: "AutoSync"
                 font.pixelSize: Theme.size
                 font.weight: Font.DemiBold
                 color: Theme.text
+            }
+            // Which: 监听 (where the music is, marked) or 跟随 (the picture goes with it).
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: [{ mode: 1, label: "开始监听" }, { mode: 2, label: "开始跟随" }]
+                    TextButton {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        text: modelData.label
+                        primary: confirm.mode === modelData.mode
+                        outlined: !primary
+                        onClicked: confirm.mode = modelData.mode
+                    }
+                }
             }
             Text {
                 Layout.fillWidth: true
@@ -426,9 +442,10 @@ Item {
         }
     }
 
-    // 关闭 | 监听 | 跟随: three keys on one plate, the one in force inked.
-    // Listening or following can start only when the track has something
-    // to follow; 关闭 is there while it listens.
+    // 关闭 | AutoSync: two keys on one plate. AutoSync opens the popover
+    // where 监听 or 跟随 is chosen and started; inked while either runs, and
+    // says which. It can start only when the track has something to follow;
+    // 关闭 is there while it listens.
     component Modes: Rectangle {
         id: modes
         property int mode: 0
@@ -437,13 +454,14 @@ Item {
         readonly property var keys: [
             // 关闭: its sign alone, narrow.
             { label: "", icon: "power", tip: "关闭：不监听也不跟随" },
-            { label: "监听", icon: "ear" },
-            { label: "跟随", icon: "music" }
+            { label: modes.mode === 1 ? "AutoSync · 监听" : modes.mode === 2 ? "AutoSync · 跟随" : "AutoSync", icon: "" }
         ]
         implicitHeight: 28
+        implicitWidth: modeRow.implicitWidth + 4
         radius: Theme.radius
         color: Theme.inset
         RowLayout {
+            id: modeRow
             anchors.fill: parent
             anchors.margins: 2
             spacing: 2
@@ -453,13 +471,14 @@ Item {
                     id: modeKey
                     required property var modelData
                     required property int index
-                    readonly property bool on: modes.mode === index
-                    Layout.fillWidth: modelData.label !== ""
+                    readonly property bool on: index === 0 ? modes.mode === 0 : modes.mode > 0
                     Layout.fillHeight: true
-                    Layout.preferredWidth: modelData.label !== "" ? 1 : 30
+                    Layout.preferredWidth: modelData.label !== "" ? label.implicitWidth + 20 : 30
                     hoverEnabled: true
                     enabled: on || index === 0 || modes.mode > 0 || modes.canStart
-                    onClicked: if (!on) modes.chosen(index)
+                    // AutoSync opens its popover even while it runs (to change which).
+                    onClicked: if (index > 0) modes.chosen(modes.mode > 0 ? modes.mode : 2)
+                               else if (!on) modes.chosen(0)
                     background: Rectangle {
                         radius: Theme.radius - 2
                         color: modeKey.on ? Theme.text : modeKey.down ? Theme.selected
@@ -471,10 +490,11 @@ Item {
                             anchors.centerIn: parent
                             spacing: 4
                             IconImage {
+                                visible: modeKey.modelData.icon !== ""
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 13
                                 height: 13
-                                source: "icons/" + modeKey.modelData.icon + ".svg"
+                                source: modeKey.modelData.icon ? "icons/" + modeKey.modelData.icon + ".svg" : ""
                                 sourceSize: Qt.size(13, 13)
                                 color: label.color
                             }

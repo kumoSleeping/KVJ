@@ -84,7 +84,7 @@ track's lane is blank, a camera's plain.
 
 The track row pressed last is the **active** one: its header has an ink edge
 on a deeper tone. The slim bar on top is about it: its name and the entry it
-shows, its cursor with **跳至光标处**, its zoom keys (− **全览** +), then
+shows, its cursor with **跳至光标处**, its zoom keys (− **整轨** +), then
 **快捷键** and **跳转渐变**: every jump, by hand or by acoustic tracking,
 dissolves from the last picture over the chosen time (0.1–2 s), or cuts when
 it is off.
@@ -121,7 +121,7 @@ it started on and on through its momentum, and an upright one scrolls the rows
 once there are more than fit (else it moves the lane too); a mouse wheel moves
 a tenth of the view a notch, tilted or with Shift, and upright scrolls the rows
 once there are more than fit; over the headers it always scrolls the rows.
-− 全览 + at the right end of a row's ruler (or a double-click on the ruler)
+− 整轨 + at the right end of the top line (or a double-click on the ruler)
 zoom and fit that row; the keys − = \ and the top bar's zoom keys act on the
 active row. While playing, a zoomed lane follows its own playhead unless it
 was touched in the last few seconds.

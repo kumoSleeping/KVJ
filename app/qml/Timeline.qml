@@ -9,7 +9,7 @@ import KVJ
 // editor's: one track (画面). On top a slim bar
 // for the active row (the track row pressed last, its name inked): its
 // zoom keys − (Enter plays it from its cursor)
-// 全览 + (− = \ too) and 缩放同步's link, then how long a jump dissolves. Then the rows
+// 整轨 + (− = \ too) and 缩放同步's link, then how long a jump dissolves. Then the rows
 // (TrackRow), each its own play bar (its name at the left; pressed, its
 // layer is chosen on the board), its own ruler and view (zoom and scroll
 // are a row's own) and its own cursor: a press on a row's timeline only
@@ -739,7 +739,7 @@ Rectangle {
                 Layout.preferredWidth: keys ? keys.implicitWidth : 0
                 implicitHeight: keys ? keys.implicitHeight : 0
             }
-            // The track's zoom, − 全览 + in one outline (−, \ and = on the keyboard).
+            // The track's zoom, − 整轨 + in one outline (−, \ and = on the keyboard).
             Rectangle {
                 id: zoomBox
                 readonly property var r: topLine.row
@@ -755,7 +755,7 @@ Rectangle {
                     anchors.centerIn: parent
                     Repeater {
                         model: [{ label: "−", key: "−", name: "zoomOut", tip: "缩小轨道" },
-                                { label: "全览", key: "\\", name: "fit", tip: "整条轨道（也可双击标尺）" },
+                                { label: "整轨", key: "\\", name: "fit", tip: "显示整条轨道（也可双击标尺）" },
                                 { label: "+", key: "=", name: "zoomIn", tip: "放大轨道" }]
                         AbstractButton {
                             id: zk

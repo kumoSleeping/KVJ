@@ -18,7 +18,7 @@ import KVJ
 //
 // Each row has its own view of its own length: pinch (or ⌘/Ctrl/Alt +
 // scroll) over it zooms it about the pointer, a sideways swipe or a wheel
-// moves it, − 全览 + at the ruler's right end (or a double-click on the
+// moves it, − 整轨 + on the top line (or a double-click on the
 // ruler) zoom and fit it; zoomed in, the overview on the bar frames what the
 // lane shows, and the lane follows its own playhead unless it was touched a
 // moment ago. A press anywhere on a track's row makes it the active row, the
@@ -966,7 +966,7 @@ Item {
 
         // The row's ruler, in each entry's own time: its playhead's flag and
         // its cursor's diamond. A press or drag places the cursor, a
-        // double-click shows the whole row (− 全览 + are on the top line).
+        // double-click shows the whole row (− 整轨 + are on the top line).
         Item {
             id: ruler
             visible: !row.camera
