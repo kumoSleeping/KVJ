@@ -24,7 +24,7 @@ Rectangle {
     property bool live: false
 
     // Something of it is open (关于, the report): it stays out meanwhile.
-    readonly property bool holding: about.visible || report.visible
+    readonly property bool holding: about.visible || report.visible || prefsPop.visible
     // Where the board puts its view size, beside 关于 and the look key.
     readonly property alias zoomSlot: zoomSlot
 
@@ -116,6 +116,69 @@ Rectangle {
                 x: aboutKey.width - width
                 y: aboutKey.height + 6
                 onReport: report.open()
+            }
+        }
+        // 设置: the top bar out all the while or only at the pointer, the
+        // keys' hints on or off.
+        IconButton {
+            id: prefsKey
+            implicitWidth: 28
+            implicitHeight: 26
+            iconName: "sliders"
+            tip: "设置"
+            active: prefsPop.visible
+            onClicked: prefsPop.visible ? prefsPop.close() : prefsPop.open()
+            Popup {
+                id: prefsPop
+                x: prefsKey.width - width
+                y: prefsKey.height + 6
+                width: 260
+                padding: 14
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                background: Rectangle {
+                    radius: Theme.radiusLg
+                    color: Theme.raised
+                    border.width: 1
+                    border.color: Theme.line
+                }
+                contentItem: ColumnLayout {
+                    spacing: 10
+                    Caption { text: "顶栏" }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ on: false, label: "自动隐藏" }, { on: true, label: "常驻" }]
+                            TextButton {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                primary: Prefs.topBarPinned === modelData.on
+                                outlined: !primary
+                                onClicked: Prefs.topBarPinned = modelData.on
+                            }
+                        }
+                    }
+                    Caption {
+                        Layout.topMargin: 4
+                        text: "快捷键角标"
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ on: true, label: "显示" }, { on: false, label: "关闭" }]
+                            TextButton {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                primary: Prefs.keyHints === modelData.on
+                                outlined: !primary
+                                onClicked: Prefs.keyHints = modelData.on
+                            }
+                        }
+                    }
+                }
             }
         }
         IconButton {

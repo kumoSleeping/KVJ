@@ -34,6 +34,11 @@ class AudioFollower : public QObject
     Q_PROPERTY(double rate MEMBER m_rate NOTIFY timingChanged)
     Q_PROPERTY(double clockAtMs MEMBER m_clockAtMs NOTIFY timingChanged)
     Q_PROPERTY(double offsetMs MEMBER m_offsetMs NOTIFY timingChanged)
+    // Auto Loop: so many media seconds from loopIn over and over, 0 none. The
+    // sound turns back inside its own reading, as KDJ's does in its audio
+    // callback: it never breaks at the seam (the picture's turn back is a cut).
+    Q_PROPERTY(double loopIn MEMBER m_loopIn NOTIFY timingChanged)
+    Q_PROPERTY(double loopLength MEMBER m_loopLength NOTIFY timingChanged)
     // An id from `devices`; empty for the system's default output.
     Q_PROPERTY(QString device READ device WRITE setDevice NOTIFY deviceChanged)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)
@@ -81,6 +86,8 @@ private:
     double m_rate = 1;
     double m_clockAtMs = 0;
     double m_offsetMs = 0;
+    double m_loopIn = 0;
+    double m_loopLength = 0;
     QString m_error;
     // The output the player has open, to reopen only when another is chosen.
     QByteArray m_openDevice;

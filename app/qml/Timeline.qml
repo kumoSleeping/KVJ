@@ -332,6 +332,7 @@ Rectangle {
                 context: Qt.ApplicationShortcut
                 enabled: !!topLine.row && topLine.row.canPlay && !!line.player && line.player.keysLive
                 onActivated: {
+                    Prefs.flash("play")
                     if (!topLine.row.playing) {
                         topLine.pauseArmed = false
                         topLine.row.togglePlay()
@@ -383,6 +384,11 @@ Rectangle {
                     enabled: !!topLine.row && topLine.row.canPlay
                     icon.color: topLine.pauseArmed ? Theme.danger : contentColor
                     onClicked: topLine.row.togglePlay()
+                    KeyHint {
+                        name: "play"
+                        text: "Space"
+                        held: topLine.pauseArmed
+                    }
                     // Armed by Space: a red glow, breathing, until Space again
                     // pauses or it lapses.
                     Rectangle {
@@ -632,6 +638,13 @@ Rectangle {
             // The speed, a reading: dragged sideways or wheeled to change it
             // (a percent a notch), double-clicked back to the entry's own,
             // pressed for its bar.
+            // A nudge held, as ← / → hold it: 0.7× back, 1.5× ahead while
+            // pressed (paused, a step of a second).
+            NudgeKey {
+                direction: -1
+                label: "0.7×"
+                key: "←"
+            }
             ValueKey {
                 id: speedKey
                 readonly property var r: topLine.row
@@ -639,9 +652,19 @@ Rectangle {
                 ink: !!r && r.bending ? Theme.warn : !!r && r.shown ? Theme.text : Theme.faint
                 text: r ? "×" + r.speed.toFixed(3) + "  " + line.signed(r.speed) : "×1.000"
                 tip: "速度：左右拖动或滚轮调（每格 1%），双击回原速，点一下出滑块"
-                onDragged: d => r.setSpeedTo(base + d * 0.0005)
+                onDragged: d => {
+                    r.setSpeedTo(base + d * 0.0005)
+                    Prefs.flash("speed")
+                }
                 onPressedDown: base = r ? r.setting : 1
-                onStepped: n => r.nudgeSpeed(n * 0.01)
+                onStepped: n => {
+                    r.nudgeSpeed(n * 0.01)
+                    Prefs.flash("speed")
+                }
+                KeyHint {
+                    name: "speed"
+                    text: "↑ ↓"
+                }
                 onReset: r.resetSpeed()
                 onTapped: speedPop.open()
                 property real base: 1
@@ -702,6 +725,11 @@ Rectangle {
                         }
                     }
                 }
+            }
+            NudgeKey {
+                direction: 1
+                label: "1.5×"
+                key: "→"
             }
             // The board's keys (the host's).
             Item {
@@ -765,6 +793,12 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: line.addMedia(addSlot)
                 }
+                KeyHint {
+                    name: "add"
+                    text: Qt.platform.os === "osx" ? "⌘B" : "Ctrl+B"
+                    hangX: -14
+                    hangY: -12
+                }
             }
 
             // Entries from the drawer and files from the desktop, onto a track.
@@ -799,6 +833,44 @@ Rectangle {
     // A reading that is set in place: dragged sideways (dragged(pixels)
     // since pressedDown()), wheeled (stepped(notches)), double-clicked
     // (reset()), or pressed once (tapped(), for its bar).
+    // A nudge key beside the speed: held, the picture bends as its arrow key
+    // bends it; its key hung on it while held, by the mouse or the key.
+    component NudgeKey: AbstractButton {
+        id: nk
+        property int direction: 1
+        property string label: ""
+        property string key: ""
+        readonly property var p: line.player
+        Layout.alignment: Qt.AlignVCenter
+        implicitWidth: nkText.implicitWidth + 12
+        implicitHeight: Theme.control - 4
+        hoverEnabled: true
+        enabled: !!p && line.manualTempo && line.manualSeek && !!topLine.row && topLine.row.canTempo
+        onPressed: p.nudge(direction)
+        onReleased: p.letGo(direction)
+        onCanceled: p.letGo(direction)
+        readonly property bool bent: line.bending === direction
+        background: Rectangle {
+            radius: Theme.radius - 1
+            color: nk.bent || nk.down ? Theme.selected : nk.hovered && nk.enabled ? Theme.hover : "transparent"
+            border.width: 1
+            border.color: nk.bent ? Theme.warn : Theme.line
+        }
+        contentItem: Text {
+            id: nkText
+            text: nk.label
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            font.pixelSize: Theme.sizeXs
+            font.features: { "tnum": 1 }
+            color: !nk.enabled ? Theme.faint : nk.bent ? Theme.warn : Theme.body
+        }
+        KeyHint {
+            name: "nudge" + nk.direction
+            text: nk.key
+            held: nk.bent || nk.down
+        }
+    }
     component ValueKey: Item {
         id: vk
         property string text

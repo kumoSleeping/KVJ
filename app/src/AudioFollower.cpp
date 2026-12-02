@@ -5,6 +5,7 @@
 #include <rubberband/RubberBandStretcher.h>
 
 #include <QAudioFormat>
+#include <cmath>
 #include <QDebug>
 #include <QAudioSink>
 #include <QCoreApplication>
@@ -64,7 +65,15 @@ struct Timing
     double rate = 0;
     double clockAtMs = 0;
     double offsetMs = 0;
+    double loopIn = 0;
+    double loopLength = 0;
 };
+// Each side of a loop's seam the sound is faded over this long: no click
+// where the end meets the start.
+constexpr double kSeamSeconds = 0.003;
+// After a loop is let go, its turns still in the output are reckoned with it
+// this long.
+constexpr double kFoldGraceMs = 400;
 } // namespace
 
 // The playing itself, on the follower's thread; only setTiming is called from
@@ -174,7 +183,24 @@ private:
             timing = m_timing;
         }
         const double now = kvj_clock_ms();
-        const double target = timing.position + (now - timing.clockAtMs + timing.offsetMs) / 1000.0 * timing.rate;
+        // The loop being read, and the one times are reckoned in (kept a
+        // moment after the loop is let go, while its turns are still heard).
+        const bool loopChanged = timing.loopLength != m_loopLength || timing.loopIn != m_loopIn;
+        m_loopIn = timing.loopIn;
+        m_loopLength = timing.loopLength;
+        if (m_loopLength > 0) {
+            m_foldIn = m_loopIn;
+            m_foldLength = m_loopLength;
+            m_foldEndAt = 0;
+        } else if (m_foldLength > 0) {
+            if (m_foldEndAt == 0)
+                m_foldEndAt = now + kFoldGraceMs;
+            else if (now > m_foldEndAt)
+                m_foldLength = 0;
+        }
+        if (loopChanged)
+            m_rateAt = now; // not steered while the reckoning settles
+        const double target = fold(timing.position + (now - timing.clockAtMs + timing.offsetMs) / 1000.0 * timing.rate);
         const bool outside = target < 0 || (m_duration > 0 && target >= m_duration - 0.05);
 
         // Held or past either end: silent at once, and from the picture's
@@ -191,7 +217,7 @@ private:
         // A jump: the picture's time is not where its speed since the last
         // look would have taken it.
         const bool jumped = m_lastLookAt > 0
-                            && std::abs(target - (m_lastTarget + (now - m_lastLookAt) / 1000.0 * m_lastRate)) > kJumpBeyond;
+                            && std::abs(apart(target, fold(m_lastTarget + (now - m_lastLookAt) / 1000.0 * m_lastRate))) > kJumpBeyond;
         m_lastTarget = target;
         m_lastLookAt = now;
         if (timing.rate != m_lastRate) {
@@ -201,7 +227,7 @@ private:
         const bool changing = now - m_rateAt < kChangingMs;
         const int queuedFrames = m_io ? (m_sink->bufferSize() - m_sink->bytesFree()) / frameBytes() : 0;
         const double queued = queuedMedia(queuedFrames);
-        const double gap = m_mediaOut - queued - target;
+        const double gap = apart(fold(m_mediaOut - queued), target);
         if (m_log)
             report(now, gap, double(queuedFrames) / m_outRate);
         if (!m_io && now < m_retryAt)
@@ -251,6 +277,28 @@ private:
         return std::max(0.0, media);
     }
 
+    // A media time inside the loop reckoned in (as many turns back as it
+    // went past its end); outside one, as it is.
+    double fold(double at) const
+    {
+        if (m_foldLength <= 0 || at < m_foldIn + m_foldLength)
+            return at;
+        return m_foldIn + std::fmod(at - m_foldIn, m_foldLength);
+    }
+    // a less b, the short way round the loop reckoned in.
+    double apart(double a, double b) const
+    {
+        double d = a - b;
+        if (m_foldLength > 0 && a >= m_foldIn - m_foldLength && b >= m_foldIn - m_foldLength) {
+            d = std::fmod(d, m_foldLength);
+            if (d > m_foldLength / 2)
+                d -= m_foldLength;
+            else if (d < -m_foldLength / 2)
+                d += m_foldLength;
+        }
+        return d;
+    }
+
     void applyRatio()
     {
         const double ratio = double(m_outRate) / (m_srcRate * std::max(0.05, m_speed));
@@ -272,6 +320,8 @@ private:
             return;
         }
         kvj_sound_seek(m_sound, at);
+        m_readAt = at;
+        m_seamFade = 0;
         m_stretcher->reset();
         std::fill(m_inLeft.begin(), m_inLeft.end(), 0.0f);
         std::fill(m_inRight.begin(), m_inRight.end(), 0.0f);
@@ -294,7 +344,34 @@ private:
     {
         const size_t required = m_stretcher->getSamplesRequired();
         const size_t n = required > 0 ? std::min<size_t>(required, kBlock) : kBlock;
-        const size_t got = kvj_sound_read(m_sound, m_frames.data(), n);
+        size_t got = 0;
+        const double out = m_loopIn + m_loopLength;
+        if (m_loopLength > 0 && m_readAt >= m_loopIn - 0.05 && m_readAt + double(n) / m_srcRate >= out) {
+            // Up to the loop's end, then on from its start: one stream.
+            const int seam = std::max(1, int(m_srcRate * kSeamSeconds));
+            size_t before = m_readAt < out ? size_t((out - m_readAt) * m_srcRate) : 0;
+            before = std::min(before, n);
+            got = before ? kvj_sound_read(m_sound, m_frames.data(), before) : 0;
+            for (size_t i = 0; i < got && int(got - i) <= seam; ++i) {
+                const float g = float(got - i - 1) / seam;
+                m_frames[i * 2] *= g;
+                m_frames[i * 2 + 1] *= g;
+            }
+            kvj_sound_seek(m_sound, m_loopIn);
+            m_readAt = m_loopIn;
+            m_seamFade = seam;
+            const size_t after = kvj_sound_read(m_sound, m_frames.data() + got * 2, n - got);
+            m_readAt += double(after) / m_srcRate;
+            for (size_t i = 0; i < after && m_seamFade > 0; ++i, --m_seamFade) {
+                const float g = float(seam - m_seamFade) / seam;
+                m_frames[(got + i) * 2] *= g;
+                m_frames[(got + i) * 2 + 1] *= g;
+            }
+            got += after;
+        } else {
+            got = kvj_sound_read(m_sound, m_frames.data(), n);
+            m_readAt += double(got) / m_srcRate;
+        }
         for (size_t i = 0; i < n; ++i) {
             m_inLeft[i] = i < got ? m_frames[i * 2] : 0.0f;
             m_inRight[i] = i < got ? m_frames[i * 2 + 1] : 0.0f;
@@ -344,7 +421,7 @@ private:
             }
             m_io->write(m_bytes.data(), bytes);
             room -= count;
-            m_mediaOut += count / double(m_outRate) * m_speed;
+            m_mediaOut = fold(m_mediaOut + count / double(m_outRate) * m_speed);
             m_written.push_back({count, m_speed / m_outRate});
             m_writtenFrames += count;
         }
@@ -370,6 +447,15 @@ private:
     double m_speed = 1;
     // Media seconds of the next frame written to the output.
     double m_mediaOut = 0;
+    // Media seconds of the next frame read from the file.
+    double m_readAt = 0;
+    // The loop read now, and the one times are reckoned in.
+    double m_loopIn = 0;
+    double m_loopLength = 0;
+    double m_foldIn = 0;
+    double m_foldLength = 0;
+    double m_foldEndAt = 0;
+    int m_seamFade = 0;
     double m_drift = 0;
     // What is in the output, oldest first: frames and the media each stands for.
     struct Written
@@ -483,7 +569,7 @@ QAudioDevice AudioFollower::chosenDevice() const
 
 void AudioFollower::push()
 {
-    m_player->setTiming({m_position, m_rate, m_clockAtMs, m_offsetMs});
+    m_player->setTiming({m_position, m_rate, m_clockAtMs, m_offsetMs, m_loopIn, m_loopLength});
 }
 
 void AudioFollower::reopen()

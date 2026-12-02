@@ -1870,13 +1870,21 @@ ColumnLayout {
             property real ay: 0
             property bool shown: false
             readonly property real gapX: 14
+            // The board as it was when they were put, so a change made
+            // without the pointer since puts them again.
+            property string placedBoard: ""
             function putAt(px, py) {
                 ax = px
                 ay = py
                 shown = true
+                placedBoard = composer.boardNow()
             }
             function putAside() {
-                if (boardHover.hovered)
+                const w = composer.Window.window
+                if (w && w.pointerIn && w.pointer) {
+                    const p = box.mapFromItem(null, w.pointer.x, w.pointer.y)
+                    putAt(p.x, p.y)
+                } else if (boardHover.hovered)
                     putAt(boardHover.point.position.x, boardHover.point.position.y)
                 else
                     putAt(screen.fitX + screen.fitWidth - width - 2 * gapX, screen.fitY + screen.fitHeight - height)
@@ -1939,17 +1947,9 @@ ColumnLayout {
                 }
             }
             // Its key, a small mark hung outside its top right corner.
-            KeyTag {
-                anchors.left: parent.right
-                anchors.leftMargin: -10
-                anchors.bottom: parent.top
-                anchors.bottomMargin: -7
-                implicitHeight: 14
-                size: 9
+            KeyHint {
                 text: "Tab"
-                // As the ✓ it names.
-                tint: Theme.text
-                ink: Theme.bg
+                held: true
             }
         }
         // Where the pointer is over the board, for keys put by a change made
@@ -1992,7 +1992,9 @@ ColumnLayout {
         id: asideLater
         interval: 150
         onTriggered: {
-            if (Switcher.follow || !Switcher.pending || airBar.shown)
+            if (Switcher.follow || !Switcher.pending)
+                return
+            if (airBar.shown && composer.boardNow() === airBar.placedBoard)
                 return
             if (composer.pointerDown)
                 restart()
@@ -2006,6 +2008,19 @@ ColumnLayout {
             if (!Switcher.pending)
                 airBar.shown = false
             else
+                asideLater.restart()
+        }
+        // A change made with a key (Delete, a paste) puts them again where
+        // the pointer is; one made with the pointer is put at its release.
+        function onPreviewChanged() {
+            if (Switcher.pending)
+                asideLater.restart()
+        }
+    }
+    Connections {
+        target: Live
+        function onRevisionChanged() {
+            if (Switcher.pending)
                 asideLater.restart()
         }
     }

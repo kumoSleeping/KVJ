@@ -24,7 +24,7 @@ corrosion_import_crate(
 qt_add_executable(KVJ MACOSX_BUNDLE WIN32
     src/main.cpp
 )
-set_source_files_properties(qml/Theme.qml qml/Live.qml qml/Switcher.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Live.qml qml/Switcher.qml qml/Prefs.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(KVJ
     URI KVJ
     VERSION 1.0
@@ -56,6 +56,8 @@ qt_add_qml_module(KVJ
         qml/Words.qml
         qml/IdList.qml
         qml/KeyTag.qml
+        qml/KeyHint.qml
+        qml/Prefs.qml
         qml/AddPop.qml
         qml/Timeline.qml
         qml/TrackRow.qml

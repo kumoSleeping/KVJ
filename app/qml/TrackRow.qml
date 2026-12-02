@@ -1033,6 +1033,14 @@ Item {
                     PathLine { x: 5; y: 7 }
                     PathLine { x: 0; y: 0 }
                 }
+                // Armed: Enter does the jump too.
+                KeyHint {
+                    name: "jump"
+                    text: "Enter"
+                    held: row.jumpArmed
+                    hangX: 3
+                    hangY: -7
+                }
             }
             MouseArea {
                 id: rulerArea
@@ -1168,13 +1176,7 @@ Item {
                     height: parent.height
                     color: row.jumpArmed ? Theme.danger : "white"
                 }
-                KeyTag {
-                    visible: row.jumpArmed
-                    x: 6
-                    y: 6
-                    text: "Enter"
-                    tint: Theme.danger
-                }
+
             }
             Item {
                 visible: row.playT >= row.viewLeft && row.playT <= row.viewLeft + row.span

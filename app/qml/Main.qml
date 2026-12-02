@@ -911,6 +911,9 @@ ApplicationWindow {
         rate: projection.rate
         clockAtMs: projection.clockAtMs
         offsetMs: projection.offsetMs
+        // Auto Loop: the sound turns back inside its own reading, unbroken.
+        loopIn: transport.loopIn
+        loopLength: !app.aiMain && transport.looping ? transport.loopLength : 0
         device: desk.soundDevice
         volume: desk.soundVolume
     }
@@ -925,26 +928,38 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         autoRepeat: false
         enabled: app.keysLive && app.manualSeek && app.manualTempo && !!transport.entry
-        onActivated: app.nudge(-1)
+        onActivated: {
+            Prefs.flash("nudge-1")
+            app.nudge(-1)
+        }
     }
     Shortcut {
         sequences: ["Right"]
         context: Qt.ApplicationShortcut
         autoRepeat: false
         enabled: app.keysLive && app.manualSeek && app.manualTempo && !!transport.entry
-        onActivated: app.nudge(1)
+        onActivated: {
+            Prefs.flash("nudge1")
+            app.nudge(1)
+        }
     }
     Shortcut {
         sequences: ["Up"]
         context: Qt.ApplicationShortcut
         enabled: app.keysLive && app.manualTempo
-        onActivated: app.nudgeTempo(0.01)
+        onActivated: {
+            app.nudgeTempo(0.01)
+            Prefs.flash("speed")
+        }
     }
     Shortcut {
         sequences: ["Down"]
         context: Qt.ApplicationShortcut
         enabled: app.keysLive && app.manualTempo
-        onActivated: app.nudgeTempo(-0.01)
+        onActivated: {
+            app.nudgeTempo(-0.01)
+            Prefs.flash("speed")
+        }
     }
     // Effects: 1–8 (the number pad too) switch the effects in the rail's
     // right column, the faders' places, with Shift those in the left, the
@@ -1005,7 +1020,10 @@ ApplicationWindow {
         sequences: ["Return", "Enter"]
         context: Qt.ApplicationShortcut
         enabled: app.keysLive && timeline.canJump
-        onActivated: timeline.jump()
+        onActivated: {
+            Prefs.flash("jump")
+            timeline.jump()
+        }
     }
     Shortcut {
         sequences: ["-", "Num+-"]
@@ -1102,7 +1120,10 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+B"
         context: Qt.ApplicationShortcut
-        onActivated: app.openAdd(timeline.addKey)
+        onActivated: {
+            Prefs.flash("add")
+            app.openAdd(timeline.addKey)
+        }
     }
     // 素材 from the window's lower right corner, over the timeline's keys
     // (never on them); a second press on its key puts it away. Sized by the
@@ -1330,6 +1351,7 @@ ApplicationWindow {
         id: topReveal
         edge: "top"
         holding: topBar.holding
+        pinned: Prefs.topBarPinned
         width: app.width
         height: topBar.implicitHeight
         TopBar {
