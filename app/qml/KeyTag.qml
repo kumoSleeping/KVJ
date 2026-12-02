@@ -7,6 +7,7 @@ Rectangle {
     property string text: ""
     property color tint: Theme.text
     property int size: 10
+    property color ink: "white"
     implicitWidth: label.implicitWidth + 8
     implicitHeight: 16
     width: implicitWidth
@@ -19,6 +20,6 @@ Rectangle {
         text: tag.text
         font.pixelSize: tag.size
         font.weight: Font.DemiBold
-        color: "white"
+        color: tag.ink
     }
 }

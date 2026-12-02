@@ -1947,7 +1947,9 @@ ColumnLayout {
                 implicitHeight: 14
                 size: 9
                 text: "Tab"
-                tint: Theme.muted
+                // As the ✓ it names.
+                tint: Theme.text
+                ink: Theme.bg
             }
         }
         // Where the pointer is over the board, for keys put by a change made
