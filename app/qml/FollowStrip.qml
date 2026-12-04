@@ -100,33 +100,7 @@ Item {
             Layout.alignment: Qt.AlignVCenter
             onClicked: confirm.ask(root.following && !(root.app && root.app.aiLeads) ? 1 : 2)
         }
-        Text {
-            id: status
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            readonly property bool warn: Engine.error.length > 0
-            text: Engine.error.length > 0 ? Engine.error
-                  : root.quiet ? "没有声音"
-                  : root.match ? root.match.entry.title : ""
-            font.pixelSize: Theme.sizeXs
-            font.weight: Font.DemiBold
-            color: warn ? Theme.warn : root.match ? Theme.text : Theme.muted
-            elide: Text.ElideRight
-            MouseArea {
-                id: statusArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: status.warn ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: if (Engine.error.length > 0) Engine.clearError()
-            }
-        }
-        Text {
-            visible: !!root.match
-            text: root.match ? "×" + root.match.rate.toFixed(3) : ""
-            font.pixelSize: Theme.sizeXs
-            font.features: { "tnum": 1 }
-            color: Theme.muted
-        }
+        Item { Layout.fillWidth: true }
     }
 
     // 监听 or 跟随 asked again, with what it starts with: the input with its
@@ -155,7 +129,7 @@ Item {
         }
         parent: root
         y: -height - 8
-        width: 360
+        width: 340
         padding: 14
         margins: 8
         modal: false
@@ -174,46 +148,40 @@ Item {
                 font.weight: Font.DemiBold
                 color: Theme.text
             }
-            // Which: 监听 (where the music is, marked) or 跟随 (the picture goes with it).
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                // Each starts at once (or, the one running, stops); the words
-                // and the sketch below are the pointed one's.
-                Repeater {
-                    model: [{ mode: 1, word: "监听" }, { mode: 2, word: "跟随" }]
-                    TextButton {
-                        required property var modelData
-                        readonly property bool runs: confirm.runningMode === modelData.mode
-                        Layout.fillWidth: true
-                        text: (runs ? "停止" : "开始") + modelData.word
-                        primary: confirm.mode === modelData.mode
-                        outlined: !primary
-                        enabled: runs || root.following || root.canStart
-                        onHoveredChanged: if (hovered) confirm.mode = modelData.mode
-                        onClicked: {
-                            if (runs) {
-                                Engine.stop()
-                                confirm.close()
-                            } else {
-                                confirm.mode = modelData.mode
-                                confirm.go()
-                            }
-                        }
-                    }
-                }
-            }
-            Text {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: confirm.mode === 1 ? "识别音乐在时间线上的位置并标出，画面由播放器控制。点击标记跳转至该位置。"
-                                         : "画面按识别结果与音乐同步：速度随音乐调整，音乐跳段时画面跳转至对应位置。"
-                font.pixelSize: Theme.sizeSm
-                color: Theme.body
-            }
+            // What the pointed key does: the same three lines for each (a
+            // word, what it does, the sketch).
             Sketch {
                 Layout.fillWidth: true
                 follow: confirm.mode === 2
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Rectangle {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 1
+                    implicitWidth: modeWord.implicitWidth + 10
+                    implicitHeight: 18
+                    radius: 4
+                    color: confirm.mode === 2 ? Theme.ok : Theme.inset
+                    Text {
+                        id: modeWord
+                        anchors.centerIn: parent
+                        text: confirm.mode === 2 ? "跟随" : "监听"
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        color: confirm.mode === 2 ? Theme.bg : Theme.text
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: confirm.mode === 1 ? "在时间线上标出听到的位置，画面仍由你控制；点标记可跳过去。"
+                                             : "画面自动跟着音乐走：速度随音乐变，音乐跳段时画面跟着跳。"
+                    font.pixelSize: Theme.sizeXs
+                    lineHeight: 1.15
+                    color: Theme.body
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -251,6 +219,38 @@ Item {
                     text: "画面偏移"
                 }
                 OffsetKey { owner: root }
+            }
+            // Start (or stop) at a click: two small keys at the foot; the
+            // one pointed at is described above.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                spacing: 6
+                Item { Layout.fillWidth: true }
+                Repeater {
+                    model: [{ mode: 1, word: "监听" }, { mode: 2, word: "跟随" }]
+                    TextButton {
+                        required property var modelData
+                        readonly property bool runs: confirm.runningMode === modelData.mode
+                        implicitHeight: 26
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: Theme.sizeXs
+                        text: (runs ? "停止" : "开始") + modelData.word
+                        primary: modelData.mode === 2 && !runs
+                        enabled: runs || root.following || root.canStart
+                        onHoveredChanged: if (hovered) confirm.mode = modelData.mode
+                        onClicked: {
+                            if (runs) {
+                                Engine.stop()
+                                confirm.close()
+                            } else {
+                                confirm.mode = modelData.mode
+                                confirm.go()
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -451,12 +451,44 @@ Item {
         implicitWidth: 132
         ToolTip.visible: hovered && ToolTip.text !== ""
         ToolTip.delay: 400
-        ToolTip.text: !running ? "AutoSync：监听或跟随正在播放的音乐"
-                      : (root.app && root.app.aiLeads ? "跟随 · " : "监听 · ") + (root.app ? root.app.phaseText(root.app.phase) : "")
+        // What it is doing, the song it holds, or what is wrong: in its tip,
+        // never beside it (the line keeps its width).
+        readonly property string note: Engine.error.length > 0 ? Engine.error
+                                       : root.quiet ? "没有声音：检查输入设备和音量" : ""
+        ToolTip.text: note !== "" ? note
+                      : !running ? "AutoSync：监听或跟随正在播放的音乐"
+                      : (root.app && root.app.aiLeads ? "跟随 · " : "监听 · ")
+                        + (root.match ? root.match.entry.title + "  ×" + root.match.rate.toFixed(3)
+                                      : root.app ? root.app.phaseText(root.app.phase) : "")
         background: Bezel {
             opacity: ask.enabled ? 1 : 0.45
             down: ask.down
             hovered: ask.hovered && ask.enabled
+            // Something to say (no sound, an error): a small ! on its corner.
+            Rectangle {
+                visible: ask.note !== ""
+                x: parent.width - width + 4
+                y: -5
+                width: 14
+                height: 14
+                radius: 7
+                color: ask.failed ? Theme.danger : Theme.warn
+                border.width: 1.5
+                border.color: Theme.bg
+                Text {
+                    anchors.centerIn: parent
+                    text: "!"
+                    font.pixelSize: 10
+                    font.weight: Font.Bold
+                    color: Theme.bg
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    cursorShape: Engine.error.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: if (Engine.error.length > 0) Engine.clearError()
+                }
+            }
         }
         contentItem: Item {
             Row {

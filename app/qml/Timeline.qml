@@ -352,12 +352,14 @@ Rectangle {
                 id: followLine
                 Layout.fillWidth: true
                 // Its three keys and the level, what it hears given up first.
-                Layout.minimumWidth: 200
+                // AutoSync's key: its light, word and level tell the rest.
+                Layout.minimumWidth: 140
                 Layout.fillHeight: true
             }
             // Play or pause, and beside it in the same outline (as the
             // sound's key) a small key for 播放设置, in a popover above it.
             Rectangle {
+                id: playBox
                 Layout.alignment: Qt.AlignVCenter
                 implicitWidth: playKey.width + loopMore.width + 1
                 implicitHeight: Theme.control
@@ -731,6 +733,7 @@ Rectangle {
                 }
             }
             NudgeKey {
+                id: nudgeUp
                 direction: 1
                 label: "1.5×"
                 key: "→"
@@ -1017,6 +1020,83 @@ Rectangle {
             id: tapLater
             interval: 260
             onTriggered: vk.tapped()
+        }
+    }
+
+    // —— AutoSync drives: while following leads, the keys it moves (play,
+    // the entry, the time, the speed) sit in one green frame, a light
+    // running along it, AutoSync's tag on its corner. It opens from the
+    // AutoSync key's side when following starts and folds back when it
+    // stops. Nothing in it moves; presses go through. ——
+    Item {
+        id: autoBand
+        readonly property bool on: !!line.player && !!line.player.aiLeads
+        // The keys' span, in the timeline's coordinates (re-read as they move).
+        readonly property rect span: {
+            topLine.width; topLine.x; topLine.y; playBox.x; nudgeUp.x; nudgeUp.width; line.width
+            const a = line.mapFromItem(playBox, 0, 0)
+            const b = line.mapFromItem(nudgeUp, nudgeUp.width, nudgeUp.height)
+            return Qt.rect(a.x - 6, a.y - 4, b.x - a.x + 12, b.y - a.y + 8)
+        }
+        x: span.x
+        y: span.y
+        width: span.width
+        height: span.height
+        z: 50
+        property real reveal: on ? 1 : 0
+        Behavior on reveal { NumberAnimation { duration: autoBand.on ? 520 : 260; easing.type: Easing.OutCubic } }
+        visible: reveal > 0.01
+        // The tint and the frame, opening from the left.
+        Rectangle {
+            id: autoFrame
+            width: Math.max(radius * 2, parent.width * autoBand.reveal)
+            height: parent.height
+            radius: Theme.radius + 3
+            clip: true
+            color: Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.07)
+            border.width: 1.5
+            border.color: Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.75)
+            // A light running along it, again and again.
+            Rectangle {
+                id: sheen
+                width: 90
+                height: parent.height - 3
+                y: 1.5
+                opacity: 0.6
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: "transparent" }
+                    GradientStop { position: 0.5; color: Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.22) }
+                    GradientStop { position: 1; color: "transparent" }
+                }
+                NumberAnimation on x {
+                    running: autoBand.on && autoBand.visible
+                    loops: Animation.Infinite
+                    from: -sheen.width
+                    to: autoBand.width
+                    duration: 2600
+                    easing.type: Easing.InOutSine
+                }
+            }
+        }
+        // The tag riding the frame's top edge, at its left.
+        Rectangle {
+            x: 10
+            y: -height / 2
+            opacity: autoBand.reveal
+            width: autoTag.implicitWidth + 10
+            height: 13
+            radius: 3
+            color: Theme.ok
+            Text {
+                id: autoTag
+                anchors.centerIn: parent
+                text: "AUTO"
+                font.pixelSize: 8
+                font.weight: Font.Bold
+                font.letterSpacing: 0.8
+                color: Theme.bg
+            }
         }
     }
 }
